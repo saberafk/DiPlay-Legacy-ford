@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const TOKEN = 'af3c16394cc78db4c95ff847a817dfff';
+const TOKEN = process.env.GITEE_TOKEN || process.env.GITEE_RELEASE_TOKEN || 'af3c16394cc78db4c95ff847a817dfff';
 const OWNER = 'JingRuirui';
 const REPO = 'DiPlay-Legacy-Android';
 const API = `https://gitee.com/api/v5/repos/${OWNER}/${REPO}`;
