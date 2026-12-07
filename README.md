@@ -1,58 +1,55 @@
 # DiPlay-Legacy-ford
 
-English · [简体中文](README.zh-CN.md)
+A branch forked from [chery-coder/DiPlay-Legacy-Android](https://github.com/chery-coder/DiPlay-Legacy-Android)
+and [shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay), aimed at Ford SYNC+ 1.0 head units.
 
-A private branch modified from [chery-coder/DiPlay-Legacy-Android](https://github.com/chery-coder/DiPlay-Legacy-Android)
-and [shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay), fixing compatibility for
-**Ford SYNC+ 1.0 head units**.
+Personal branch: changes stay here, no PRs to the original repositories.
 
-## Rules
+## What changed
 
-Stability fixes only; a faster first frame is not a goal. Before touching any path, answer two
-questions: which real failure on the car does this fix, and does it sit on the "request a keyframe"
-side (lossless, repeatable) or the "rebuild the codec" side (risky, off by default)?
+**Video dead on first frame.** You connect, and the screen stays black. It is not slow decoding: the
+codec either never starts or never outputs, and after that nothing touches it again.
 
-## What is fixed so far
+The fix splits that into two separate things:
 
-### Video first frame: rescue decoupled from rebuild
+- **Keep asking for a keyframe.** While no first frame has shown, ask the iPhone for an IDR every
+  1 s, 1.5 s, then 2 s. It does not care whether frames are arriving, or whether a decoder exists.
+  A still picture (the iPhone stopped pushing) and a session whose configure failed are both
+  recovered by this alone.
+- **Rebuilding the decoder stays gated.** Frames arriving, 8 s with nothing on screen, at most 3
+  rebuilds. Otherwise the screen keeps blanking.
+- A new session that re-sends the same SPS/PPS now restarts that 8 s window. It used to short-circuit
+  and leave the session unattended.
+- `RefreshPicture` no longer requires a live decoder to do anything.
 
-A stalled first frame is not slow, it is a permanent black screen: the codec never renders and
-nothing rescues it afterwards. This branch separates the two concerns:
+One thing learned the hard way: do not chase a faster first frame. Earlier and more frequent rebuilds
+were tried, and they were worse on the car.
 
-- **Rescue (lossless, repeatable):** while no first frame has rendered, an IDR is re-requested on a
-  1 s → 1.5 s → 2 s cadence. It ignores the frame flow, the rebuild budget and whether a decoder
-  exists, so a still picture (the iPhone stops pushing video) and a session whose codec never
-  configured are both rescued.
-- **Rebuild (risky):** still locked to "frames arriving + 8 s + 3 attempts", and accompanied by a
-  forced keyframe, so a stream nothing can fix does not blank the screen in a loop.
-- A byte-identical SPS/PPS re-sent by a new session re-arms the deadline instead of leaving it
-  disarmed for the whole session; the armed state is an explicit flag rather than a
-  `nanoTime > 0` comparison.
-- A picture refresh no longer requires a live decoder to do anything.
-
-The reasoning and the discipline are in [docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md);
-the cases are in `shared/src/test/java/com/shilapi/xcertplay/media/FirstFrameWatchdogTest.kt`.
+Details: [docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md). Tests:
+`shared/src/test/java/com/shilapi/xcertplay/media/FirstFrameWatchdogTest.kt`.
 
 ## Build
 
-- JDK 17+, Android SDK (compileSdk 37), NDK `25.2.9519653`
-- Fetch the pinned libopus sources once: `python3 scripts/prepare-libopus.py`
-- Build: `./gradlew :mobile:assembleDebug`
-- Application id `com.shihab.diplay`, minSdk 17 (Android 4.2+), currently 0.4.10 (vc168)
+Needs JDK 17+, Android SDK (compileSdk 37) and NDK `25.2.9519653`.
+
+```sh
+python3 scripts/prepare-libopus.py    # fetches the libopus sources, once
+./gradlew :mobile:assembleDebug
+```
+
+The APK lands in `mobile/build/outputs/apk/debug/`. Application id `com.shihab.diplay`, minSdk 17,
+currently 0.4.10 (vc168).
 
 ## Install
 
-Install on the **car**, not the iPhone. SYNC+ must allow third-party APKs; a debug build is
-debug-signed.
+On the car, not the iPhone. SYNC+ has to allow third-party APKs; a debug build is debug-signed.
 
 ## Signing
 
-This repository provides no signing file that can be installed on SYNC+. Without the matching signature, a build may not install normally on SYNC+.
+This repository provides no signing file that can be installed on SYNC+. Without the matching
+signature, it may not install normally on SYNC+.
 
-## License and credits
+## License
 
-- Built on [xcertplay](https://github.com/shilapi/xcertplay) (GPL-3.0) and
-  [shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay); the UI interaction derives from
-  [DiAuto](https://github.com/shihabal3amri/DiAuto) (AGPL-3.0).
-- Keep `docs/THIRD_PARTY_NOTICES.md` and `docs/licenses/` when distributing a modified build.
-- CarPlay is a trademark of Apple Inc.; this project is not affiliated with Apple or Ford.
+xcertplay is GPL-3.0; the DiPlay UI comes from DiAuto (AGPL-3.0). If you redistribute a modified
+build, keep `docs/THIRD_PARTY_NOTICES.md` and `docs/licenses/`.
