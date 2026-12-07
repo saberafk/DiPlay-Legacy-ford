@@ -1,55 +1,50 @@
 # DiPlay-Legacy-ford
 
-A branch forked from [chery-coder/DiPlay-Legacy-Android](https://github.com/chery-coder/DiPlay-Legacy-Android)
-and [shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay), aimed at Ford SYNC+ 1.0 head units.
+[English](README.en.md)
 
-Personal branch: changes stay here, no PRs to the original repositories.
+从 [chery-coder/DiPlay-Legacy-Android](https://github.com/chery-coder/DiPlay-Legacy-Android) 和
+[shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay) 改出来的分支，目标车机是福特 SYNC+ 1.0。
 
-## What changed
+自己用的分支：改动只在这里，没往原作者仓库提 PR。
 
-**Video dead on first frame.** You connect, and the screen stays black. It is not slow decoding: the
-codec either never starts or never outputs, and after that nothing touches it again.
+## 改了什么
 
-The fix splits that into two separate things:
+**视频首帧卡死。** 现象是连上以后一直黑屏。不是慢，是不出画：解码器没起来，或者起来了不出帧，
+之后也没有任何东西再去管它。
 
-- **Keep asking for a keyframe.** While no first frame has shown, ask the iPhone for an IDR every
-  1 s, 1.5 s, then 2 s. It does not care whether frames are arriving, or whether a decoder exists.
-  A still picture (the iPhone stopped pushing) and a session whose configure failed are both
-  recovered by this alone.
-- **Rebuilding the decoder stays gated.** Frames arriving, 8 s with nothing on screen, at most 3
-  rebuilds. Otherwise the screen keeps blanking.
-- A new session that re-sends the same SPS/PPS now restarts that 8 s window. It used to short-circuit
-  and leave the session unattended.
-- `RefreshPicture` no longer requires a live decoder to do anything.
+做法是把两件事拆开：
 
-One thing learned the hard way: do not chase a faster first frame. Earlier and more frequent rebuilds
-were tried, and they were worse on the car.
+- **一直要关键帧。** 首帧没出来就按 1 秒、1.5 秒、2 秒的间隔反复向 iPhone 要 IDR，不管有没有
+  帧进来，不管解码器在不在。iPhone 不推流（静止画面）和 configure 失败的会话，靠这一条救回来。
+- **重建解码器还是加锁。** 帧在进、8 秒没出画、最多重建 3 次。避免画面反复黑。
+- 新会话重发同一份 SPS/PPS 时，现在会重新计算这个 8 秒。以前是一短路整场都不管了。
+- `RefreshPicture` 不再要求解码器存在才干活。
 
-Details: [docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md). Tests:
-`shared/src/test/java/com/shilapi/xcertplay/media/FirstFrameWatchdogTest.kt`.
+一句经验：别把"首帧更快"当目标。更早、更频繁地重建试过，实车更差。
 
-## Build
+细节在 [docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md)，用例在
+`shared/src/test/java/com/shilapi/xcertplay/media/FirstFrameWatchdogTest.kt`。
 
-Needs JDK 17+, Android SDK (compileSdk 37) and NDK `25.2.9519653`.
+## 编译
+
+要 JDK 17+、Android SDK（compileSdk 37）、NDK `25.2.9519653`。
 
 ```sh
-python3 scripts/prepare-libopus.py    # fetches the libopus sources, once
+python3 scripts/prepare-libopus.py    # 拉 libopus 源码，跑一次就够
 ./gradlew :mobile:assembleDebug
 ```
 
-The APK lands in `mobile/build/outputs/apk/debug/`. Application id `com.shihab.diplay`, minSdk 17,
-currently 0.4.10 (vc168).
+产物在 `mobile/build/outputs/apk/debug/`。包名 `com.shihab.diplay`，minSdk 17，当前版本 0.4.10（vc168）。
 
-## Install
+## 装车机
 
-On the car, not the iPhone. SYNC+ has to allow third-party APKs; a debug build is debug-signed.
+装在车机上，不是 iPhone。SYNC+ 得允许装第三方 APK；debug 包就是 debug 签名。
 
-## Signing
+## 签名
 
-This repository provides no signing file that can be installed on SYNC+. Without the matching
-signature, it may not install normally on SYNC+.
+本仓不提供任何能在 SYNC+ 上安装的签名文件。没有对应的签名可能无法在 sync+ 上进行正常安装。
 
-## License
+## 许可
 
-xcertplay is GPL-3.0; the DiPlay UI comes from DiAuto (AGPL-3.0). If you redistribute a modified
-build, keep `docs/THIRD_PARTY_NOTICES.md` and `docs/licenses/`.
+xcertplay 是 GPL-3.0，DiPlay 的界面来自 DiAuto（AGPL-3.0）。改了再分发的话，
+`docs/THIRD_PARTY_NOTICES.md` 和 `docs/licenses/` 别删。
