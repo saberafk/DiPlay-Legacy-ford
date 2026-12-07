@@ -78,6 +78,41 @@ Based on [xcertplay](https://github.com/shilapi/xcertplay), GPL-3.0. The home/se
 
 This repository starts with a clean public source snapshot. Local research, tester reports and release-signing secrets are excluded. The source corresponding to the APK is provided with every release, with one explicit exception: the two experimental runtime identity files bundled in the APK are provisioned locally at release time and are not part of the source archive, so a source-only build does not reproduce the release APK's authentication function. Those assets are described in the build instructions and notices.
 
+## This fork: first-frame baseline
+
+The video first-frame path follows the field baseline recorded in
+[docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md). It separates the cheap keyframe rescue
+from the risky decoder rebuild, because only one of them is safe to repeat:
+
+- The rescue re-requests an IDR on a 1 s → 1.5 s → 2 s cadence until the first frame renders. It
+  ignores the frame flow, the keyframe-wait gate and the rebuild budget, so a still picture (the
+  iPhone stops pushing video) and a codec that never configured are both rescued.
+- A rebuild stays locked to "frames arriving + 8 s + 3 attempts", so a stream that nothing can fix
+  does not blank the screen in a loop.
+- A byte-identical SPS/PPS re-sent by a new session re-arms the deadline instead of leaving it
+  disarmed for the whole session, and the armed state is an explicit flag rather than a
+  `nanoTime > 0` comparison.
+
+`FirstFrameWatchdogTest` holds one case per failure mode. Do not treat "a faster first frame" as a
+goal: earlier or more frequent rebuilds were measured on the car and were worse.
+
+## Signing: nothing installable on SYNC+ is provided
+
+This repository ships **no signing material of any kind**, and in particular **no key, keystore or
+certificate that produces an APK the SYNC+ (Ford/Lincoln) head unit will accept**. There is no
+`.jks`, `.keystore`, `.pk8`, `.p12`, `.pem` or platform certificate here, and `.gitignore`
+excludes every one of those extensions so none can be committed by accident.
+
+What that means in practice:
+
+- A build of this source is an **unsigned or debug-signed APK**. It will not install on a unit that
+  enforces a signature allowlist, SYNC+ included.
+- Making it installable is a local step that needs material you already own: create your own
+  keystore, sign the release build with it, and — if the unit checks the signer — obtain whatever
+  authorisation that unit requires from its vendor. Nothing in this repository substitutes for that.
+- Releases published by the upstream authors are signed with keys they do not publish, and this fork
+  cannot re-sign them.
+
 ## Community & Feedback
 
 - **Community Group**: Questions? Join our [Telegram group](https://t.me/+FQCcR9w17mJkM2Q0) for help and discussion.
