@@ -1349,6 +1349,14 @@ private class VideoDecoder(
     private var staleFramesDropped = 0
     /** Issue #346: consecutive output stalls; forces a decoder rebuild at threshold. */
     private val stallRebuildTracker = DecoderStallRebuildTracker()
+    // First-frame watchdog: keeps the lossless keyframe rescue independent of the frame flow, the
+    // keyframe-wait gate and the rebuild budget (see FirstFrameWatchdog). watchdogResetting marks the
+    // rebuild a hard reset performs, so that rebuild does not clear the budget it must consume.
+    private val firstFrameWatchdog = FirstFrameWatchdog(
+        timeoutNanos = FIRST_FRAME_TIMEOUT_MS * 1_000_000L,
+        hardResetLimit = FIRST_FRAME_HARD_RESET_MAX,
+    )
+    private var watchdogResetting = false
     /** Issue #216: when the current wait for an acceptable keyframe began. */
     private var keyframeWaitStartedNs = 0L
     private var lastOutputRenderedNs = 0L
@@ -1520,6 +1528,22 @@ private class VideoDecoder(
                         } else if (referenceChain.needsKeyFrame && lastConfig != null && outputSurface != null) {
                             requestKeyFrameIfDue()
                         }
+                        maybeFirstFrameWatchdog()
+                        // Lossless rescue: keep asking for a fresh IDR even while no frame arrives (a
+                        // still picture) or no decoder is configured. The keyframe-wait gate above only
+                        // fires once the chain is broken, which is not the stall that leaves the screen
+                        // black; this one owes nothing to the chain or the rebuild budget.
+                        if (firstFrameWatchdog.shouldRequestKeyFrame(
+                                nowNanos = System.nanoTime(),
+                                hasConfig = lastConfig != null,
+                                surfaceVisible = outputSurface != null,
+                            )
+                        ) {
+                            // Stamp the shared rate limiter so the chain path above does not send a
+                            // second request for the same second.
+                            lastKeyFrameRequestNs = System.nanoTime()
+                            requestKeyFrame()
+                        }
                     }
                 } catch (error: Exception) {
                     if (running) Log.e(TAG, "video decoder job failed: ${job?.javaClass?.simpleName}", error)
@@ -1555,13 +1579,23 @@ private class VideoDecoder(
                 duplicateConfigLogged = true
                 Log.i(TAG, "video decoder config unchanged; keeping existing decoder")
             }
+            // A byte-identical SPS/PPS re-sent by a new session short-circuits here, which would leave
+            // the watchdog disarmed for the whole session (its dead spot). A re-sent config is a fresh
+            // session: clear the spent budget and re-arm without tearing down the running decoder.
+            firstFrameWatchdog.onSessionStart()
+            firstFrameWatchdog.onDecoderReady(System.nanoTime())
             return
         }
         lastConfig = config
         duplicateConfigLogged = false
         releaseDecoder()
         referenceChain.reset()
-        val surface = outputSurface ?: return
+        // Nothing renders without a surface, so this rebuild never starts; a watchdog budget already
+        // spent on it must not keep the next session from clearing its own.
+        val surface = outputSurface ?: run {
+            watchdogResetting = false
+            return
+        }
         if (!surface.isValid()) {
             // IKU53B: after the SurfaceView surface is destroyed (Activity
             // stopped), the worker can still hold the dead surface while
@@ -1574,6 +1608,7 @@ private class VideoDecoder(
                 Log.w(TAG, "video decoder surface invalid; waiting for a live surface")
                 report("decoder surface invalid; waiting for a live surface")
             }
+            watchdogResetting = false
             return
         }
         surfaceInvalidLogged = false
@@ -1636,6 +1671,14 @@ private class VideoDecoder(
         decoder = next
         renderedFrameLogged = false
         submittedFrameLogged = false
+        // Arm only when a decoder is actually live; a failed configuration has nothing to watch and a
+        // rebuild would repeat the same failure. A fresh decoder clears the budget unless this is the
+        // rebuild of a hard reset, which is meant to consume it.
+        if (next != null) {
+            if (!watchdogResetting) firstFrameWatchdog.onSessionStart()
+            watchdogResetting = false
+            firstFrameWatchdog.onDecoderReady(System.nanoTime())
+        }
         if (next != null) {
             val decoderName = safeDecoderName(next)
             report("decoder=$decoderName mime=$mime size=${width}x$height")
@@ -1998,6 +2041,44 @@ private class VideoDecoder(
         requestKeyFrameIfDue(force = true)
     }
 
+    /**
+     * First-frame deadline: a configured decoder that has not rendered its first frame within
+     * [FIRST_FRAME_TIMEOUT_MS] is rebuilt, the automated equivalent of the driver toggling the frame
+     * rate. A rebuild blanks the screen, so it stays gated on frames actually arriving - a still
+     * picture never rebuilds, and the rescue above covers that case instead. This is independent of the
+     * stall path in [feed]: that one needs 30 queued frames without output, this one needs only a
+     * deadline, and it is bounded by [FIRST_FRAME_HARD_RESET_MAX] so it cannot oscillate.
+     */
+    private fun maybeFirstFrameWatchdog() {
+        if (firstFrameWatchdog.shouldHardReset(
+                nowNanos = System.nanoTime(),
+                decoderReady = decoder != null,
+                surfaceVisible = outputSurface != null,
+                framesArriving = submittedFrameLogged,
+            )
+        ) {
+            hardResetFirstFrame()
+        }
+    }
+
+    private fun hardResetFirstFrame() {
+        val attempt = firstFrameWatchdog.hardResetCount() + 1
+        Log.w(
+            TAG,
+            "Video first-frame watchdog: no frame in ${FIRST_FRAME_TIMEOUT_MS}ms; " +
+                "hard-resetting decoder (attempt $attempt/$FIRST_FRAME_HARD_RESET_MAX)",
+        )
+        watchdogResetting = true
+        // recover() releases the codec, drops the chain and forces a keyframe; feed() rebuilds on the
+        // next acceptable frame, so there is no second rebuild path here.
+        recover(
+            "no first frame within ${FIRST_FRAME_TIMEOUT_MS}ms",
+            allowRebuild = true,
+            forceRebuild = true,
+        )
+        firstFrameWatchdog.onHardReset(System.nanoTime())
+    }
+
     private fun requestKeyFrameIfDue(force: Boolean = false) {
         val now = System.nanoTime()
         if (!force && lastKeyFrameRequestNs != 0L && now - lastKeyFrameRequestNs < 1_000_000_000L) return
@@ -2049,6 +2130,7 @@ private class VideoDecoder(
                     }
                     if (shown && !renderedFrameLogged) {
                         renderedFrameLogged = true
+                        firstFrameWatchdog.onFirstFrameRendered()
                         report("first frame rendered")
                         Log.i(TAG, "video decoder rendered first frame bytes=${info.size}")
                     }
@@ -2092,6 +2174,7 @@ private class VideoDecoder(
         val codec = decoder
         decoder = null
         consecutiveInputWithoutOutput = 0
+        firstFrameWatchdog.onDecoderReleased()
         if (codec != null) {
             try {
                 codec.stop()
@@ -2127,6 +2210,11 @@ private class VideoDecoder(
         const val MIN_OUTPUT_STALL_NS = 1_500_000_000L
         /** Issue #216: a keyframe wait longer than this escalates to a full recovery. */
         const val KEYFRAME_WAIT_ESCALATION_NS = 5_000_000_000L
+        // A configured decoder that has not rendered its first frame within this long is rebuilt. The
+        // timeout covers a slow create/configure/start (~4 s on an i.MX8) plus margin.
+        const val FIRST_FRAME_TIMEOUT_MS = 8_000L
+        // Rebuilds are bounded: one already blocks this worker for seconds, so a loop would oscillate.
+        const val FIRST_FRAME_HARD_RESET_MAX = 3
         val START_CODE = byteArrayOf(0x00, 0x00, 0x00, 0x01)
     }
 }
