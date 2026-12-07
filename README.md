@@ -47,7 +47,7 @@ debug-signed.
 
 ## Signing
 
-This repository provides no signing file that can be installed on SYNC+.
+This repository provides no signing file that can be installed on SYNC+. Without the matching signature, a build may not install normally on SYNC+.
 
 ## License and credits
 
