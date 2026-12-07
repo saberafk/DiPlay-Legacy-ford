@@ -7,6 +7,9 @@
 - Add manual CarPlay media audio sample rate selection (`48 kHz` / `44.1 kHz`) in Audio Settings.
 
 See [v0.4.11 release notes](docs/RELEASE-NOTES-0.4.11.md) for details.
+# Unreleased
+
+- Decouple the first-frame keyframe rescue from the risky decoder rebuild (`FirstFrameWatchdog`): the rescue now repeats on a 1 s / 1.5 s / 2 s cadence regardless of the frame flow, the keyframe-wait gate or the rebuild budget, so a still picture and a codec that never configured are both rescued; a rebuild stays locked to "frames arriving + 8 s + 3 attempts". A byte-identical SPS/PPS re-sent by a new session now re-arms the deadline instead of leaving it disarmed, and the armed state is an explicit flag rather than a `nanoTime > 0` comparison. See [docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md).
 
 # DiPlay 0.4.10 — 2026-12-07
 
