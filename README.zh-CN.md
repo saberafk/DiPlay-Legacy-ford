@@ -1,145 +1,49 @@
-# DiPlay Legacy Android (中文版)
+# DiPlay-Legacy-ford
 
-[简体中文](README.zh-CN.md) · [English](README.md)
+[English](README.md) · 简体中文
 
-> 本项目基于开源项目 [shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay) 进行深度兼容与重构。
->
-> **关于与上游原版的定位差异**：
-> - 上游原项目在最新版本已向下适配至 **Android 7.0+ (API 24)**，主要面向 64 位及较新版本的车机系统。
-> - 本项目致力于补充 **Android 4.4 KitKat (API 19) 至 Android 6.0** 这一区间的极老车机市场，以及全志 T3、联发科 MTK、AC8227L、Intel x86 等 **32 位老旧芯片与定制 ROM**，并对日产航盛等专有蓝牙车机提供深度定制兼容。
->
-> 上游原项目地址：https://github.com/shihabal3amri/DiPlay
+基于 [chery-coder/DiPlay-Legacy-Android](https://github.com/chery-coder/DiPlay-Legacy-Android) 与
+[shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay) 修改的私有分支，专门针对
+**福特 SYNC+ 1.0 车机**做兼容修复。
 
-为兼容的比亚迪及老旧 Android 车机提供有线（USB）及无线 CarPlay，以及百度 CarLife+ 和 Android Auto 安卓互联。独立应用包名：`com.shihab.diplay`。
+## 原则
 
-**验证边界：最低安装版本不等于真机连接保证。** 当前 T3 / Android 4.4 适配基于 API 19 软件检查和模拟器专项测试；尚未完成该 T3 车机与 iPhone 15 Pro / iOS 26.6 的 USB、蓝牙、热点、画面、声音和触控全链路验证。内置实验性附件身份的本地签名成功，也不等于 iPhone 必然认可它。专项结果见 [T3 验证记录](docs/T3-ANDROID44-VALIDATION.md)。
+只做稳定性修复，不追"首帧更快"。动任何一条链路前先答两个问题：它解决的是哪一次实车故障？
+它属于"催帧"这一侧（无损，可以重复），还是"重建"这一侧（有风险，默认不做）？
 
----
+## 已落地的修复
 
-## 核心改进与特性
+### 视频首帧链路：催帧与重建解耦
 
-相比上游原版（主要面向 Android 7.1+ 及现代 64 位平台），本项目针对老车机进行了全方位底层加固与重构：
+首帧卡死不是"慢"，是永久黑屏：解码器没出画，之后也没有任何东西再去救它。本分支把两件事分开：
 
-### 1. 深度适配低版本 Android 系统 (Android 4.4 ~ Android 7.0)
-- **系统门槛下探至 Android 4.4 (API 19)**：为基础运行路径增加旧版实现与 API 判断。仅在高版本可用的实验性功能不会因此获得低版本硬件支持：
-  - 修复 Android 7.0 以下因 `Configuration.locales` 引发的 `NoSuchFieldError` 启动闪退。
-  - 修复 Android 6.0 以下因调用 `Context.getSystemService(Class)` 引发的 `NoSuchMethodError` 闪退。
-  - 修复 Android 5.0 以下 `Theme.Material` 主题缺失导致的膨胀异常，回退兼容 Holo 主题。
-  - 修复无 `BluetoothLeScanner` 低版本系统的蓝牙扫描，支持手动输入蓝牙 MAC 地址连接。
-  - 修复非比亚迪 AOSP 老车机音频通道（默认 stream 14 异常，自适应降级为标准 STREAM_MUSIC）。
-
-### 2. 解决安装与解析包失败问题
-- **双重签名机制 (v1 JAR + v2 APK Signature)**：
-  - 上游原版通常仅打 v2 签名，导致 Android 4.4 / 6.0 老车机安装时直接提示“无法解析安装包”。
-  - 本项目采用生产签名证书，同时生成 v1 与 v2 签名，满足旧版 Android 的签名格式要求。具体安装和覆盖升级结果见专项验证记录。
-
-### 3. 全架构 CPU 支持 (包含 32 位老车机芯片)
-- **原生编译 4 种 CPU 架构**：包括 `armeabi-v7a` (32位 ARM)、`x86` (32位 Intel)、`arm64-v8a`、`x86_64`。
-- **提供 32 位车机所需的 ARMv7 原生库**。这解决缺少该架构库的问题，不代表 T3 / AC8227L / 展讯 / 联发科所有固件的 USB、蓝牙和解码器均已实测。
-
-### 4. 内置离线 MFi 认证证书
-- 独立安装包构建会带入本地私有认证材料，无需配置外部认证服务器。该身份是实验性的，本地签名成功并不能保证 iPhone 接受，也不是 Apple 认证。
-
-### 5. USB 底层连接优化与驱动冲突解决
-- **自动驱动脱钩 (解决 `iPhone USB configuration is busy` / errno 16)**：底层 C 语言驱动层在切换 Configuration 6 遇到 `EBUSY` 时，自动探测并执行 `USBDEVFS_DISCONNECT` 解绑内核冲突驱动，并自动重试。
-- **全志 T3 等芯片专属单 fd 共享**：USBMUX 与 NCM 数据通道共用已授权的底层设备描述符，避免二次 `openDevice` 导致内核抛出 `ENOENT` / `EBUSY`。
-
-### 6. 东风日产等搭载航盛定制协议栈车机深度适配 (HSAE P170/P660)
-- **航盛私有蓝牙服务 AIDL 深度适配**：支持日产逍客、轩逸、奇骏、天籁等搭载的航盛专用蓝牙栈（`com.hsae.bluetoothservice` 与 `com.anwsdk.service`），突破原生 AOSP RFCOMM Socket 读超时断连限制 (`IOException: read failed ... ret: -1`)。
-- **混合蓝牙适配架构 (Hybrid Bluetooth Adapter)**：运行时动态探测航盛服务，在非日产设备上 100% 干净回退至标准 Android 蓝牙，做到对所有平台透明无感。
-- **Linux 4.9 内核热点 IPv6 路由黑洞修复**：解决日产定制 Android 9 内核下 link-local IPv6 导致 iPhone 热点连接“正在搜索设备”卡死的问题，优先采用稳定 IPv4 握手。
-- **AudioTrack 兼容防护**：针对定制系统 `AudioTrack.getAudioAttributes()` 调用异常添加保护，防止音频通道初始化崩溃。
-
-### 7. 安卓互联（v0.4.0 重大更新）
-
-- 首次设置时可选择安卓或 iOS 作为主力手机平台，之后可在「设置 → 连接」中切换。
-- 百度 CarLife+ 支持同一 Wi-Fi 或热点下的无线投屏，可自动发现手机或手动输入手机 IP。
-- 安卓互联首页提供 Android Auto 入口，兼容的手机和车机还可通过 USB 连接。此接收器由开源 DiAuto 合并而来，连接能力取决于手机和车机固件。
-- 连接说明见 [v0.4.0 发布日志](docs/RELEASE-NOTES-0.4.0.md)，安装包和 SHA-256 校验文件见 [Gitee Releases](https://gitee.com/JingRuirui/DiPlay-Legacy-Android/releases)。
-
----
-
-## 安装与升级重要说明
-
-> [!IMPORTANT]
-> **必须先卸载旧版本！**
-> 
-> 由于 Android 系统的安全规范，不同作者构建的 APK 签名证书各不相同：
-> 1. 上游原版、第三方修改版与本项目的 **Release 签名私钥不同**。
-> 2. 如果您的车机上之前安装过其他版本的 DiPlay，直接安装本项目 APK 会被系统提示 **“签名冲突 / 无法安装 / 与已安装应用签名不一致”**。
-> 3. **解决方法**：请在车机【应用管理】中**完全卸载旧版 DiPlay**，然后再安装本项目的最新 Release 安装包。以后升级本项目的后续版本可直接覆盖安装。
-
-> [!TIP]
-> **车机真实 Android 版本检测（排查安装解析失败）**：
-> 很多老款后装/改装车机在系统界面显示的“Android 10/11/12”存在商家虚标（实测底层常为 Android 4.4、5.1 或 6.0 深度魔改）。
-> 如果您在安装时提示 **“解析程序包出现问题”** 或安装失败，可以使用这位开发者提供的车机版本检测工具查看真实的 Android 系统版本与 API Level：
-> 👉 **[headunit-version-inspector (车机版本检测)](https://github.com/493330227-wq/headunit-version-inspector)**
-
----
-
-## 连接使用与排查建议
-
-### 有线 (USB) 连接
-1. **排查原厂投屏软件占用**：
-   - 很多老款车机（如全志 T3、亿连车机）出厂自带“亿连”、“CarLife”、“Zlink”等后台守护进程。这些程序开机后会抢先霸占 iPhone 的 USB 接口。
-   - 建议在车机【设置】→【应用管理】中，将原厂的“亿连”或“CarLife”点击**【强行停止】**（或关闭其自启动权限）。
-2. **连接步骤**：
-   - 拔下 iPhone 数据线；
-   - 打开 DiPlay 进入等待连接界面；
-   - 将 iPhone 插入车机主 USB 数据口（支持互联的数据口，非仅供电口）；
-   - iPhone 弹出“信任此电脑”时点击**【信任】**。
-
-### 无线连接
-- 支持 车机热点（Car Hotspot）、Wi-Fi Direct 以及 局域网（Same LAN）三种模式。
-- 在部分不支持蓝牙 BLE Scanning 的老车机上，可在设置中手动填入车机蓝牙 MAC 地址以完成握手配对。
-
----
-
-## 安装包说明
-
-每个版本只发布一个通用安装包，内置 arm64-v8a、armeabi-v7a、x86_64、x86 四种架构的原生库，安装时系统会自动选用与车机芯片匹配的一份——全志 T3、AC8227L、展讯等 32 位老车机和 Intel x86 车机都直接装通用包即可，不用按芯片挑版本。
-
-暂不提供按架构拆分的专版：如果后续通用包实在无法兼顾个别机型的需求，再考虑拆包。
-
----
-
-## 本仓修改：首帧链路基线
-
-视频首帧链路按 [docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md) 记录的实车基线走：把
-"无损催帧"与"有风险重建"彻底分开，因为只有前者可以无限重复。
-
-- 催帧：首帧未出时按 1 秒 → 1.5 秒 → 2 秒的自适应节奏持续请求 IDR，**不看帧流、不看关键帧等待闸门、不看重建预算**。静止画面（iPhone 不再推帧）与 configure 失败的会话都靠这一路救回。
-- 重建：仍然锁死"有帧 + 8 秒 + 3 次预算"，让修不好的流不至于反复黑屏。
+- **催帧（无损、可无限重复）**：首帧未出时按 1 秒 → 1.5 秒 → 2 秒的节奏持续请求 IDR，**不看帧流、不看重建预算、不看解码器是否存在**。静止画面（iPhone 不再推帧）与 configure 失败的会话都靠这一路救回。
+- **重建（有风险）**：锁死"有帧 + 8 秒 + 3 次预算"，避免黑屏震荡；重建时强制请求一次关键帧。
 - 新会话重发字节相同的 SPS/PPS 时会重新武装截止时间，而不是整场不武装；武装状态是显式布尔，不再用 `nanoTime > 0` 判断。
+- "刷新画面"不再要求在解码器存在时才生效。
 
-`FirstFrameWatchdogTest` 为每种失败形态各留一个用例。不要把"首帧更快"当目标：更早或更频繁的重建在实车上都更差。
+细节与纪律见 [docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md)，用例见
+`shared/src/test/java/com/shilapi/xcertplay/media/FirstFrameWatchdogTest.kt`。
 
-## 签名：本仓不提供任何能在 SYNC+ 上安装的签名文件
+## 构建
 
-本仓**不附带任何签名材料**，尤其是**没有任何能让 SYNC+（福特/林肯）车机接受安装的密钥、keystore 或证书**。仓里没有 `.jks`、`.keystore`、`.pk8`、`.p12`、`.pem`、平台证书，且 `.gitignore` 已把这些扩展名全部排除，不会被误提交。
+- JDK 17+、Android SDK（compileSdk 37）、NDK `25.2.9519653`
+- 首次构建前先拉固定版本的 libopus 源码：`python3 scripts/prepare-libopus.py`
+- 构建：`./gradlew :mobile:assembleDebug`
+- 应用 ID `com.shihab.diplay`，minSdk 17（Android 4.2+），当前版本 0.4.10（vc168）
 
-这意味着：
+## 安装
 
-- 从本仓源码构建出的是**未签名或 debug 签名的 APK**，在校验签名白名单的车机上装不上，SYNC+ 同样装不上。
-- 要能安装，是你本地的一步，需要你自己持有的材料：自己生成 keystore、用它签 release 包；如果车机还会校验签名主体，则需要自行向车厂取得该车机要求的授权。本仓里的任何东西都不能替代这一步。
-- 上游作者发布的安装包用他们未公开的密钥签名，本 fork 无法为其重新签名。
+装在**车机**上，不是 iPhone。SYNC+ 需要允许安装第三方 APK；debug 包为 debug 签名。
 
-## 问题反馈与交流讨论
+## 签名
 
-- **交流群**：有问题进群交流 👉 [Telegram 群](https://t.me/+FQCcR9w17mJkM2Q0)
-- **Issues 讨论**：如果遇到任何问题，欢迎在 [Issues](https://github.com/CheryMark/DiPlay-Legacy-Android/issues) 中发帖讨论，作者有时间就会回复解答。
-- **提供日志**：遇到具体问题时，**最好贴出详细的运行日志或诊断报告**，以便快速排查定位问题：
-  1. 打开 DiPlay【设置】→【诊断】→【保存诊断报告】（v0.2.27 起已支持自动同步写入插上的 U 盘及 SD 卡根目录 `/mnt/sdcard/DiPlay/`）。
-  2. 将导出的 `.txt` 诊断报告或相关截图/崩溃信息附在 Issue 描述中。
-  3. 注明车机芯片型号、实际 Android 系统版本、iPhone 型号及 iOS 版本。
-- **欢迎提交 PR**：老车机硬件型号繁多、ROM 深度定制，欢迎有能力的开发者提交 Pull Request (PR) 共同完善兼容支持！
-- ⭐ **点赞支持**：如果这个项目对你的老车机有所帮助，请顺手帮我点个 **Star**，感谢大家的支持与鼓励！
+本仓不提供任何能在 SYNC+ 上安装的签名文件。
 
----
+## 许可与致谢
 
-## 开源协议与鸣谢
-
-- 基于 [xcertplay](https://github.com/shilapi/xcertplay) (GPL-3.0) 与 [shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay) 开发。
-- UI 交互衍生自 [DiAuto](https://github.com/shihabal3amri/DiAuto) (AGPL-3.0)。
-- CarPlay 为 Apple Inc. 的注册商标，本项目仅供技术学习与车载兼容性研究。
-
+- 基于 [xcertplay](https://github.com/shilapi/xcertplay)（GPL-3.0）与
+  [shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay) 开发，界面交互衍生自
+  [DiAuto](https://github.com/shihabal3amri/DiAuto)（AGPL-3.0）。
+- 分发修改版本时保留 `docs/THIRD_PARTY_NOTICES.md` 与 `docs/licenses/`。
+- CarPlay 为 Apple Inc. 的注册商标；本项目与 Apple、福特无隶属关系。
