@@ -39,6 +39,7 @@ SYNC+ 的仪表不读 CarPlay，只认两条出口：向预装仪表应用发百
 **导航 → 福特 SYNC+ 仪表 → 仪表投射**，默认开启。
 
 - 数据源是 `CarPlayGlance`（iAP2 路线指引），转向码表在 `BaiduTurn`
+- 内置端口 9293、9394、9410、54321–54326；**不同车型连的端口不同**，设置里可追加（例如 `9294,54330`），不知道端口号就看 `describe()` 里的 `dialledPort=`
 - 地图应用常先占 9293，网关每 5 秒重试补绑；一个端口都绑不上就整条不通，日志是 `no free navigation port`
 - 没映射过的苹果转向类型记进 `diplay_cluster_diag/unknown_types`，供后续补表
 
