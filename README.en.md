@@ -20,9 +20,8 @@ Inherited from upstream (chery-coder/DiPlay-Legacy-Android):
 Added by this branch (saberafk/DiPlay-Legacy-ford):
 
 - **Video first frame**: the keyframe rescue and the decoder rebuild are separate decisions, see below.
-- **Ford SYNC+ cluster turn guidance**: broadcasts plus a localhost gateway, one switch, on by default,
-  see "Ford cluster output" below.
-- **Port learning**: the port the instrument actually dialled is remembered and bound first.
+- **Ford SYNC+ cluster turn guidance**: broadcasts plus a localhost gateway, one switch, on by default;
+  the port the instrument actually dialled is remembered and bound first. See "Ford cluster output" below.
 
 ## Fixes in this branch: video first-frame stability
 
