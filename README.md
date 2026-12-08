@@ -7,15 +7,19 @@
 
 ## 功能
 
-继承自上游的能力：
+继承自上游（chery-coder/DiPlay-Legacy-Android）的能力：
 
 - **CarPlay 接收端**：有线 USB 与无线连接（Wi-Fi Direct、车机热点、同一局域网），本地完成 MFi 认证，无需越狱、加密狗或外部认证服务器。
-- **Android 互联**：Android Auto、ICCOA CarLink、华为 HiCar 接收模块。
-- **车机集成**：比亚迪 DiLink 仪表与 HUD 导航/媒体信息输出；福特 SYNC+ 仪表转向投射（广播 + 本地 TCP 网关，见下）。
+- **Android 互联**：百度 CarLife+、Android Auto、ICCOA CarLink、华为 HiCar 接收模块。
+- **车机集成**：比亚迪 DiLink 仪表与 HUD 导航/媒体信息输出。
 - **老车机兼容**：支持 Android 4.2（API 17）及以上，覆盖 armeabi-v7a、x86 等 32 位平台。
 - **界面**：跟随系统语言，支持简体、繁体中文与英文、俄文、西班牙文等。
 
-本分支新增的修复见下一节。
+本分支（saberafk/DiPlay-Legacy-ford）自己加的东西：
+
+- **视频首帧链路**：催帧与重建解耦，见下一节。
+- **福特 SYNC+ 仪表转向投射**：广播 + 本地 TCP 网关两条出口，设置里一个开关，默认开启，见下文「福特仪表投射」。
+- **端口学习**：仪表实际连过的端口会记住并优先绑定。
 
 ## 本分支的修复：视频首帧稳定性
 

@@ -8,17 +8,21 @@ for Ford SYNC+ 1.0 head units.
 
 ## Features
 
-Inherited from upstream:
+Inherited from upstream (chery-coder/DiPlay-Legacy-Android):
 
 - **CarPlay receiver**: wired USB and wireless (Wi-Fi Direct, the car's own hotspot, or the same LAN),
   with local MFi authentication. No jailbreak, dongle or external authentication server required.
-- **Android interconnects**: Android Auto, ICCOA CarLink and Huawei HiCar receivers.
-- **Head-unit integration**: BYD DiLink cluster and HUD output for navigation and media; Ford SYNC+ cluster
-  turn guidance (broadcasts plus a localhost gateway, see below).
+- **Phone interconnects**: Baidu CarLife+, Android Auto, ICCOA CarLink and Huawei HiCar receivers.
+- **Head-unit integration**: BYD DiLink cluster and HUD output for navigation and media.
 - **Legacy support**: Android 4.2 (API 17) and above, including armeabi-v7a and x86 32-bit platforms.
 - **UI**: follows the system language; Simplified and Traditional Chinese, English, Russian, Spanish and others.
 
-The fixes added by this branch are described below.
+Added by this branch (saberafk/DiPlay-Legacy-ford):
+
+- **Video first frame**: the keyframe rescue and the decoder rebuild are separate decisions, see below.
+- **Ford SYNC+ cluster turn guidance**: broadcasts plus a localhost gateway, one switch, on by default,
+  see "Ford cluster output" below.
+- **Port learning**: the port the instrument actually dialled is remembered and bound first.
 
 ## Fixes in this branch: video first-frame stability
 
