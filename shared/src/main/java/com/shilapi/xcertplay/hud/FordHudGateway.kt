@@ -71,7 +71,10 @@ internal object FordHudGateway {
     private val lock = Any()
     private val clients = CopyOnWriteArrayList<Client>()
     private val servers = CopyOnWriteArrayList<ServerSocket>()
-    private val ports = BaiduHudWire.NAVIGATION_PORTS
+    // Supplied by the caller: the instrument process does not dial the same port on every model.
+    @Volatile private var ports: List<Int> = BaiduHudWire.NAVIGATION_PORTS
+    /** The local port a client last authenticated on, i.e. the port this unit actually dials. */
+    @Volatile private var lastAcceptedPort = 0
     @Volatile private var running = false
     @Volatile private var handshaked = false
     @Volatile private var lastManeuver = ""
@@ -85,10 +88,11 @@ internal object FordHudGateway {
     private var pushGeneration = 0
     private var guardGeneration = 0
 
-    fun start(guidanceProvider: () -> Guidance?) {
+    fun start(ports: List<Int> = BaiduHudWire.NAVIGATION_PORTS, guidanceProvider: () -> Guidance?) {
         // Binding under the lock keeps two concurrent starts from each taking half the ports.
         val bound = synchronized(lock) {
             provider = guidanceProvider
+            this.ports = ports.ifEmpty { BaiduHudWire.NAVIGATION_PORTS }
             if (running) return
             val sockets = bindPorts(ports)
             if (sockets.isNotEmpty()) {
@@ -113,6 +117,7 @@ internal object FordHudGateway {
         val closing = synchronized(lock) {
             running = false
             provider = null
+            lastAcceptedPort = 0
             guardGeneration += 1
             val snapshot = ArrayList(servers)
             servers.clear()
@@ -143,6 +148,8 @@ internal object FordHudGateway {
         "hudGateway running=" + running + " ports=" + boundPorts +
             " clients=" + connections + " handshaked=" + handshaked +
             " heartbeat=" + heartbeatCount +
+            // Which local port the instrument dialled: the number to add when a model's port is unknown.
+            " dialledPort=" + (if (lastAcceptedPort == 0) "none" else lastAcceptedPort.toString()) +
             " lastApp=" + (lastClientApp.ifEmpty { "none" })
     }
 
@@ -328,6 +335,7 @@ internal object FordHudGateway {
     }
 
     private fun authenticate(client: Client, number: Int) {
+        lastAcceptedPort = runCatching { client.socket.localPort }.getOrDefault(0)
         val reply = JSONObject()
             .put("serverType", 1)
             .put("serverVersion", AUTH_SERVER_VERSION)

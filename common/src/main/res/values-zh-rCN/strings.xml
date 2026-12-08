@@ -1020,4 +1020,7 @@
     <string name="settings_ford_cluster_section">福特 SYNC+ 仪表</string>
     <string name="settings_ford_cluster">仪表投射</string>
     <string name="settings_ford_cluster_description">把导航转向送到 SYNC+ 仪表：向仪表应用发广播，并在本机 9293 等端口提供网关。关闭后两条出口一起停。</string>
+    <string name="settings_ford_cluster_ports">额外端口</string>
+    <string name="settings_ford_cluster_ports_default">默认</string>
+    <string name="settings_ford_cluster_ports_description">不同车型的仪表连的端口不一样。内置 9293、9394、9410、54321–54326；其它端口用逗号追加，例如 9294,54330，保存后网关立即重新绑定。</string>
 </resources>

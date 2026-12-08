@@ -940,4 +940,7 @@
     <string name="settings_ford_cluster_section">Панель Ford SYNC+</string>
     <string name="settings_ford_cluster">Вывод на панель</string>
     <string name="settings_ford_cluster_description">Передаёт пошаговую навигацию на панель SYNC+: широковещательные сообщения приложению панели и локальный шлюз на порту 9293 и запасных. При выключении останавливается и то, и другое.</string>
+    <string name="settings_ford_cluster_ports">Дополнительные порты</string>
+    <string name="settings_ford_cluster_ports_default">По умолчанию</string>
+    <string name="settings_ford_cluster_ports_description">На разных моделях приборная панель подключается к разному порту. Встроены: 9293, 9394, 9410, 54321-54326. Остальные добавьте через запятую, например 9294,54330; после сохранения шлюз перезапустится.</string>
 </resources>

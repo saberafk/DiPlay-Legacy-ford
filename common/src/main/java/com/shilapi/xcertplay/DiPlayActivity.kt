@@ -3110,6 +3110,9 @@ class DiPlayActivity : ComponentActivity() {
                     com.shilapi.xcertplay.hud.BaiduClusterOutput.shutdown()
                 }
             }
+            val portsButton = button(fordClusterPortsLabel(), false) {}
+            portsButton.setOnClickListener { promptFordClusterPorts(portsButton) }
+            card.addView(portsButton)
         }
         filteredSection(content, SettingsSection.PERMISSIONS_AND_HELP,
             getString(R.string.permissions_and_connection_help), R.drawable.ic_dp_permissions) { card ->
@@ -4452,6 +4455,37 @@ class DiPlayActivity : ComponentActivity() {
     }
 
     /** The 0.2.9 Dashboard song setting, shown once: in the BYD navigation card, or under Advanced vehicle data. */
+    /** The extra-port row reads "Extra ports · <list or Default>"; the list itself lives in the dialog. */
+    private fun fordClusterPortsLabel(): String {
+        val extra = com.shilapi.xcertplay.hud.FordClusterSettings.extraPorts(this)
+        val value = if (extra.isEmpty()) getString(R.string.settings_ford_cluster_ports_default)
+        else extra.joinToString(",")
+        return getString(R.string.settings_ford_cluster_ports) + " · " + value
+    }
+
+    /**
+     * Ports differ per model, so the one this unit dials may not be in the built-in list; whatever is
+     * typed here is bound on top of it and takes effect at once.
+     */
+    private fun promptFordClusterPorts(row: SettingButton) {
+        val input = EditText(this).apply {
+            setSingleLine()
+            hint = "9293,9394"
+            setText(com.shilapi.xcertplay.hud.FordClusterSettings.extraPorts(this@DiPlayActivity).joinToString(","))
+        }
+        themedAlertDialogBuilder()
+            .setTitle(R.string.settings_ford_cluster_ports)
+            .setMessage(R.string.settings_ford_cluster_ports_description)
+            .setView(input)
+            .setPositiveButton(R.string.save) { _, _ ->
+                com.shilapi.xcertplay.hud.FordClusterSettings.setExtraPorts(this, input.text.toString())
+                com.shilapi.xcertplay.hud.BaiduClusterOutput.restartGateway(this)
+                row.text = fordClusterPortsLabel()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
     private fun clusterSongSwitch(card: LinearLayout) {
         toggle(card, getString(R.string.cluster_song),
             getString(R.string.cluster_song_description),
