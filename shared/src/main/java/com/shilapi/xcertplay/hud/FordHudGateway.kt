@@ -73,6 +73,10 @@ internal object FordHudGateway {
     private val servers = CopyOnWriteArrayList<ServerSocket>()
     // Supplied by the caller: the instrument process does not dial the same port on every model.
     @Volatile private var ports: List<Int> = BaiduHudWire.NAVIGATION_PORTS
+    /** The port the instrument dials first; kept apart because it is also the one Baidu Maps holds. */
+    @Volatile private var primaryPort: Int = BaiduHudWire.NAVIGATION_PORTS.firstOrNull() ?: 9293
+    /** Ports some other app was listening on at the last bind attempt, with the owning uid. */
+    @Volatile private var heldByOthers: Map<Int, Int> = emptyMap()
     /** The local port a client last authenticated on, i.e. the port this unit actually dials. */
     @Volatile private var lastAcceptedPort = 0
     /** Called once per authenticating client with the local port it used; the caller persists it. */
@@ -86,6 +90,10 @@ internal object FordHudGateway {
     @Volatile private var boundPorts = ""
     private var provider: (() -> Guidance?)? = null
     private var connections = 0
+    /** Ports already reported as held, so the guard thread does not repeat them every 5 s. */
+    private val loggedHeld = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
+    fun heldPorts(): Map<Int, Int> = heldByOthers
     private var messageId = 0
     private var pushGeneration = 0
     private var guardGeneration = 0
@@ -95,6 +103,7 @@ internal object FordHudGateway {
         val bound = synchronized(lock) {
             provider = guidanceProvider
             this.ports = ports.ifEmpty { BaiduHudWire.NAVIGATION_PORTS }
+            this.primaryPort = this.ports.firstOrNull() ?: 9293
             if (running) return
             val sockets = bindPorts(ports)
             if (sockets.isNotEmpty()) {
@@ -147,7 +156,7 @@ internal object FordHudGateway {
     }
 
     fun describe(): String = synchronized(lock) {
-        "hudGateway running=" + running + " ports=" + boundPorts +
+        "hudGateway running=" + running + " primary=" + primaryPort + " ports=" + boundPorts +
             " clients=" + connections + " handshaked=" + handshaked +
             " heartbeat=" + heartbeatCount +
             // Which local port the instrument dialled: the number to add when a model's port is unknown.
@@ -157,8 +166,20 @@ internal object FordHudGateway {
 
     private fun bindPorts(list: List<Int>): List<ServerSocket> {
         val localhost = runCatching { InetAddress.getByName("127.0.0.1") }.getOrNull() ?: return emptyList()
+        // Ask the kernel before binding: a port another app already listens on cannot be ours, and
+        // failing to bind it tells us nothing about who holds it. Empty tables mean "no information",
+        // which is the case on newer Android, so binding still decides for itself.
+        val held = LocalPortTable.heldByOthers(LocalPortTable.listening())
+        if (held.isNotEmpty()) {
+            heldByOthers = held
+            for (port in list) {
+                val uid = held[port] ?: continue
+                if (loggedHeld.add(port)) Log.i(TAG, "port " + port + " held by uid " + uid + "; leaving it alone")
+            }
+        }
         val bound = ArrayList<ServerSocket>()
         for (port in list) {
+            if (port in held) continue
             // A failed bind leaves a half-made socket behind; close it or every retry leaks an fd.
             val raw = ServerSocket()
             val candidate = runCatching {
