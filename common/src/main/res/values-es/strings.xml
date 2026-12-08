@@ -928,5 +928,6 @@
     <string name="settings_ford_cluster_description">Envía la guía giro a giro al cuadro del SYNC+: difusiones a la app del cuadro y una pasarela local en el puerto 9293 y sus alternativos. Al desactivarlo se detienen ambas.</string>
     <string name="settings_ford_cluster_ports">Puertos adicionales</string>
     <string name="settings_ford_cluster_ports_default">Predeterminado</string>
-    <string name="settings_ford_cluster_ports_description">El cuadro usa un puerto distinto según el modelo. Incluidos: 9293, 9394, 9410, 54321-54326. Añade otros separados por comas, por ejemplo 9294,54330; la pasarela se reabre al guardar.</string>
+    <string name="settings_ford_cluster_ports_description">El cuadro usa un puerto distinto según el modelo. Incluidos: 9293, 9394, 9410, 54321-54326. Añade otros por comas o como rango (9300-9310); la pasarela se reabre al guardar y recuerda el puerto realmente usado.</string>
+    <string name="settings_ford_cluster_learned">aprendido %1$d</string>
 </resources>
