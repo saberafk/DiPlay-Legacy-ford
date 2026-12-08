@@ -68,6 +68,8 @@ and its alternates that the factory instrument process dials by itself. One swit
 - Guidance comes from `CarPlayGlance` (iAP2 route guidance); the icon table is `BaiduTurn`
 - Built-in ports are 9293, 9394, 9410 and 54321-54326; **models differ**, so extra ports can be added
   in settings (for example `9294,54330`), and `describe()` reports `dialledPort=` when the port is unknown
+- Before binding, the gateway reads `/proc/net/tcp`: ports another app holds (Baidu Maps, typically) are
+  skipped and named in `describe()` as `heldBy=`; the primary port 9293 is reported on its own
 - Baidu Maps usually holds 9293 first, so the gateway retries every 5 s; with no port bound the
   channel stays off and logs `no free navigation port`
 - Unmapped Apple maneuver types are counted in `diplay_cluster_diag/unknown_types` for later mapping
