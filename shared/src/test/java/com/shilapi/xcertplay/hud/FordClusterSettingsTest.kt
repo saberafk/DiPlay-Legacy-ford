@@ -26,6 +26,23 @@ class FordClusterSettingsTest {
         assertEquals(listOf(9294), FordClusterSettings.parsePorts("9294,9294,abc,0,70000"))
     }
 
+    @Test fun rangesExpandAndGarbageIsDropped() {
+        assertEquals(listOf(9300, 9301, 9302), FordClusterSettings.parsePorts("9300-9302"))
+        assertEquals(listOf(9294, 9300, 9301), FordClusterSettings.parsePorts("9294, 9300-9301"))
+        assertEquals(emptyList<Int>(), FordClusterSettings.parsePorts("9302-9300"))
+        assertEquals(emptyList<Int>(), FordClusterSettings.parsePorts("9300-"))
+        // A typo must not swallow the fd budget: the expansion is capped.
+        assertTrue(FordClusterSettings.parsePorts("1-65535").size <= FordClusterSettings.MAX_PORTS)
+    }
+
+    @Test fun aLearnedPortIsBoundFirst() {
+        val base = BaiduHudWire.NAVIGATION_PORTS
+        val learnedFirst = FordClusterSettings.mergePorts(listOf(9400) + base, listOf(9294))
+        assertEquals(9400, learnedFirst.first())
+        assertEquals(base.size + 2, learnedFirst.size)
+        assertTrue(9294 in learnedFirst)
+    }
+
     @Test fun theBuiltInListComesFirstAndExtrasFollow() {
         val merged = FordClusterSettings.mergePorts(BaiduHudWire.NAVIGATION_PORTS, listOf(9294, 9293))
         assertEquals(9293, merged.first())

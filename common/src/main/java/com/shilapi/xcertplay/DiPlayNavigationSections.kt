@@ -268,7 +268,9 @@ private fun DiPlayActivity.fordClusterPortsLabel(): String {
     val extra = com.shilapi.xcertplay.hud.FordClusterSettings.extraPorts(this)
     val value = if (extra.isEmpty()) getString(R.string.settings_ford_cluster_ports_default)
     else extra.joinToString(",")
-    return getString(R.string.settings_ford_cluster_ports) + " · " + value
+    val learned = com.shilapi.xcertplay.hud.FordClusterSettings.learnedPort(this)
+    val remembered = if (learned in 1..65535) " · " + getString(R.string.settings_ford_cluster_learned, learned) else ""
+    return getString(R.string.settings_ford_cluster_ports) + " · " + value + remembered
 }
 
 /**
