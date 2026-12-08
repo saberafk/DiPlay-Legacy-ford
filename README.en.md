@@ -6,6 +6,10 @@ A branch forked from [chery-coder/DiPlay-Legacy-Android](https://github.com/cher
 and [shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay), fixing and validating compatibility
 for Ford SYNC+ 1.0 head units.
 
+Upstream baseline: `d93e327e` (v0.4.11). Upstream rewrote its history, so this branch takes their current
+`main` and replays our six commits on top of it (first frame, cluster output, configurable and learned
+ports, decoder prewarm and warm pool, kernel port table).
+
 ## Features
 
 Inherited from upstream (chery-coder/DiPlay-Legacy-Android):
@@ -15,7 +19,10 @@ Inherited from upstream (chery-coder/DiPlay-Legacy-Android):
 - **Phone interconnects**: Baidu CarLife+, Android Auto, ICCOA CarLink and Huawei HiCar receivers.
 - **Head-unit integration**: BYD DiLink cluster and HUD output for navigation and media.
 - **Legacy support**: Android 4.2 (API 17) and above, including armeabi-v7a and x86 32-bit platforms.
-- **UI**: follows the system language; Simplified and Traditional Chinese, English, Russian, Spanish and others.
+- **UI and audio**: follows the system language (Simplified and Traditional Chinese, English, Russian,
+  Spanish and others); four independent volume sliders (media / navigation / call / Siri, 0-150% in 5%
+  steps, applied live), PCM gain ramping, and a 48 kHz / 44.1 kHz media sample-rate choice (v0.4.11).
+- **Display**: custom CarPlay safe-area pixel margins (top / bottom / left / right, 2 px steps, 0-400 px).
 
 Added by this branch (saberafk/DiPlay-Legacy-ford):
 

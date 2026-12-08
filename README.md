@@ -5,6 +5,9 @@
 基于 [chery-coder/DiPlay-Legacy-Android](https://github.com/chery-coder/DiPlay-Legacy-Android) 与
 [shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay) 的分支，针对福特 SYNC+ 1.0 车机做兼容性修复与验证。
 
+上游基线：`d93e327e`（v0.4.11）。上游改写过历史，本分支是把它最新的 `main` 取下来，再把这边的
+六个提交重放上去（首帧链路、仪表投射、端口可配置 / 学习、解码器预热与暖池、读内核端口表）。
+
 ## 功能
 
 继承自上游（chery-coder/DiPlay-Legacy-Android）的能力：
@@ -13,7 +16,8 @@
 - **Android 互联**：百度 CarLife+、Android Auto、ICCOA CarLink、华为 HiCar 接收模块。
 - **车机集成**：比亚迪 DiLink 仪表与 HUD 导航/媒体信息输出。
 - **老车机兼容**：支持 Android 4.2（API 17）及以上，覆盖 armeabi-v7a、x86 等 32 位平台。
-- **界面**：跟随系统语言，支持简体、繁体中文与英文、俄文、西班牙文等。
+- **界面与音频**：跟随系统语言，支持简体、繁体中文与英文、俄文、西班牙文等；四路独立音量（媒体 / 导航 / 通话 / Siri，0–150%，5% 步进，实时生效）、PCM 增益淡入淡出、媒体采样率可选 48 kHz / 44.1 kHz（v0.4.11）。
+- **显示**：自定义 CarPlay 安全区像素边距（上 / 下 / 左 / 右，2 px 步进，0–400 px）。
 
 本分支（saberafk/DiPlay-Legacy-ford）自己加的东西：
 
