@@ -13,7 +13,8 @@ Inherited from upstream:
 - **CarPlay receiver**: wired USB and wireless (Wi-Fi Direct, the car's own hotspot, or the same LAN),
   with local MFi authentication. No jailbreak, dongle or external authentication server required.
 - **Android interconnects**: Android Auto, ICCOA CarLink and Huawei HiCar receivers.
-- **Head-unit integration**: BYD DiLink cluster and HUD output for navigation and media.
+- **Head-unit integration**: BYD DiLink cluster and HUD output for navigation and media; Ford SYNC+ cluster
+  turn guidance (broadcasts plus a localhost gateway, see below).
 - **Legacy support**: Android 4.2 (API 17) and above, including armeabi-v7a and x86 32-bit platforms.
 - **UI**: follows the system language; Simplified and Traditional Chinese, English, Russian, Spanish and others.
 
@@ -39,6 +40,20 @@ never outputs, and nothing touches it again — the only recovery was reconnecti
 Implementation: `shared/src/main/java/com/shilapi/xcertplay/media/FirstFrameWatchdog.kt`.
 Unit tests: `FirstFrameWatchdogTest`, one case per situation above. Baseline write-up:
 [docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md).
+
+## Ford cluster output
+
+The SYNC+ instrument does not read CarPlay. It accepts two exits only: broadcasts carrying Baidu's
+navigation vocabulary, sent to the preinstalled instrument app, and a localhost gateway on port 9293
+and its alternates that the factory instrument process dials by itself. One switch controls both:
+**Navigation → Ford SYNC+ cluster → Cluster projection**, on by default.
+
+- Guidance comes from `CarPlayGlance` (iAP2 route guidance); the icon table is `BaiduTurn`
+- Baidu Maps usually holds 9293 first, so the gateway retries every 5 s; with no port bound the
+  channel stays off and logs `no free navigation port`
+- Unmapped Apple maneuver types are counted in `diplay_cluster_diag/unknown_types` for later mapping
+
+Details: [docs/FORD-CLUSTER-OUTPUT.md](docs/FORD-CLUSTER-OUTPUT.md).
 
 ## Requirements
 

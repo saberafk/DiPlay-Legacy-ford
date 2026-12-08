@@ -923,4 +923,7 @@
     <string name="settings_samsung_carlink_desc">Поддержка Samsung Galaxy One UI CarLink с поиском в LAN, независимым аудио и управлением через браузер.</string>
     <string name="settings_browser_cast_open">Трансляция в браузер (Android и iOS)</string>
     <string name="settings_browser_cast_desc">Запускает локальный HTTP + WebSocket сервер для отображения CarPlay и Android-протоколов в браузере ГУ с сенсорным управлением.</string>
+    <string name="settings_ford_cluster_section">Панель Ford SYNC+</string>
+    <string name="settings_ford_cluster">Вывод на панель</string>
+    <string name="settings_ford_cluster_description">Передаёт пошаговую навигацию на панель SYNC+: широковещательные сообщения приложению панели и локальный шлюз на порту 9293 и запасных. При выключении останавливается и то, и другое.</string>
 </resources>

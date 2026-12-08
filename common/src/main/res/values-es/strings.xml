@@ -923,4 +923,7 @@
     <string name="settings_samsung_carlink_desc">Adapta Samsung Galaxy One UI CarLink con detección inalámbrica LAN, audio independiente y control web.</string>
     <string name="settings_browser_cast_open">Modo Proyección Web (Android e iOS)</string>
     <string name="settings_browser_cast_desc">Inicia un servidor HTTP + WebSocket en red local para ver CarPlay o enlaces Android en el navegador del coche y controlarlos por toque.</string>
+    <string name="settings_ford_cluster_section">Cuadro Ford SYNC+</string>
+    <string name="settings_ford_cluster">Proyección en el cuadro</string>
+    <string name="settings_ford_cluster_description">Envía la guía giro a giro al cuadro del SYNC+: difusiones a la app del cuadro y una pasarela local en el puerto 9293 y sus alternativos. Al desactivarlo se detienen ambas.</string>
 </resources>

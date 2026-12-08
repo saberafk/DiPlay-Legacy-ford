@@ -991,4 +991,7 @@
     <string name="settings_samsung_carlink_desc">適配三星 One UI 車聯與 CarLife+ 三星元件，支援同區域網路無線投屏、獨立音訊通道與瀏覽器反控。</string>
     <string name="settings_browser_cast_open">瀏覽器投屏模式（Android &amp; iOS）</string>
     <string name="settings_browser_cast_desc">開啟區域網路 HTTP + WebSocket 投屏服務，車機瀏覽器開啟內網位址即可顯示 CarPlay/Android 車聯介面並觸控反控。</string>
+    <string name="settings_ford_cluster_section">福特 SYNC+ 儀表</string>
+    <string name="settings_ford_cluster">儀表投射</string>
+    <string name="settings_ford_cluster_description">將導航轉向送到 SYNC+ 儀表：向儀表應用程式發送廣播，並在本機 9293 等連接埠提供閘道。關閉後兩條出口一起停止。</string>
 </resources>
