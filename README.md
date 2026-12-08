@@ -18,6 +18,7 @@
 本分支（saberafk/DiPlay-Legacy-ford）自己加的东西：
 
 - **视频首帧链路**：催帧与重建解耦，见下一节。
+- **解码器启动**：会话一开始就预热建码（和握手重叠）、断开重连接管暖池里的码（零建码）、configure 连续失败进 12 秒冷却，见下文「视频首帧稳定性」。
 - **福特 SYNC+ 仪表转向投射**：广播 + 本地 TCP 网关两条出口，设置里一个开关，默认开启；仪表实际连过的端口会记住并优先绑定，见下文「福特仪表投射」。
 
 ## 本分支的修复：视频首帧稳定性
@@ -31,8 +32,14 @@
 - **重复配置**：新会话重发内容相同的 SPS/PPS 时，重新计时 8 秒窗口，不再出现整场会话不设超时的情况。
 - **画面刷新**：`RefreshPicture` 不再要求解码器存在。
 
-实现位于 `shared/src/main/java/com/shilapi/xcertplay/media/FirstFrameWatchdog.kt`，
-单元测试 `FirstFrameWatchdogTest` 覆盖上述每种情形，基线说明见
+另外三件事解决"4 秒建码挡在首帧前面"：
+
+- **预热**：会话渲染器建好后就让主屏解码器开始 create（只 create，不 configure），4 秒与握手重叠；两分钟等不到 config 就释放，不占着 VPU。
+- **暖池**：真正渲染过画面的解码器停 2 分钟，下一次同规格连接直接接管（setOutputSurface + flush + 重喂 CSD，零建码）；硬复位换下来的码和 surface 已死的码不入池。
+- **冷却**：configure 连续失败 3 次进 12 秒冷却，期间只丢链 + 催关键帧，不再每帧重试 4 秒。
+
+实现位于 `shared/src/main/java/com/shilapi/xcertplay/media/FirstFrameWatchdog.kt`、
+`VideoDecoderWarmPool.kt`，单元测试 `FirstFrameWatchdogTest` 覆盖每种情形，基线说明见
 [docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md)。
 
 ## 福特仪表投射
