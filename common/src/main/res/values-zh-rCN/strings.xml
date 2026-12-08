@@ -1017,4 +1017,7 @@
     <string name="settings_samsung_carlink_desc">适配国行三星 One UI 车联与 CarLife+ 三星组件，支持同局域网无线投屏、独立音频通道及浏览器反控。</string>
     <string name="settings_browser_cast_open">浏览器投屏模式（Android &amp; iOS）</string>
     <string name="settings_browser_cast_desc">开启局域网 HTTP + WebSocket 投屏服务，车机浏览器打开内网地址即可显示 CarPlay/安卓车联界面并支持触屏反控。</string>
+    <string name="settings_ford_cluster_section">福特 SYNC+ 仪表</string>
+    <string name="settings_ford_cluster">仪表投射</string>
+    <string name="settings_ford_cluster_description">把导航转向送到 SYNC+ 仪表：向仪表应用发广播，并在本机 9293 等端口提供网关。关闭后两条出口一起停。</string>
 </resources>

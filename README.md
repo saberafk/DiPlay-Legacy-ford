@@ -1,91 +1,90 @@
-# DiPlay Legacy Android
+# DiPlay-Legacy-ford
 
-[English](README.md) · [简体中文](README.zh-CN.md)
+[English](README.en.md)
 
-> This project is modified from [shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay) with deep compatibility refactoring.
->
-> **Scope difference with upstream**:
-> - Upstream DiPlay supports **Android 7.0+ (API 24)** in latest releases, primarily targeting modern 64-bit platforms.
-> - This project focuses on **Android 4.4 KitKat (API 19) through Android 6.0**, as well as legacy 32-bit automotive hardware architectures (`armeabi-v7a`, `x86`, Allwinner T3, MediaTek, AC8227L), low-level Linux usbfs driver hardening, and proprietary Bluetooth stacks (e.g., Hangsheng HSAE for Dongfeng Nissan).
->
-> Upstream project: https://github.com/shihabal3amri/DiPlay
+基于 [chery-coder/DiPlay-Legacy-Android](https://github.com/chery-coder/DiPlay-Legacy-Android) 与
+[shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay) 的分支，针对福特 SYNC+ 1.0 车机做兼容性修复与验证。
 
-**CarPlay and Android phone integration for compatible BYD and legacy Android head units.** Independent app: `com.shihab.diplay`.
+## 功能
 
-> **BYD support scope:** These projects focus on BYD cars. They may work on other brands, but other brands are unsupported and there are no plans to add support or fix brand-specific incompatibilities.
+继承自上游的能力：
 
-[Download & website](https://CheryMark.github.io/DiPlay-Legacy-Android/) · [Releases](https://gitee.com/JingRuirui/DiPlay-Legacy-Android/releases) · [Report a problem](https://github.com/CheryMark/DiPlay-Legacy-Android/issues/new/choose)
+- **CarPlay 接收端**：有线 USB 与无线连接（Wi-Fi Direct、车机热点、同一局域网），本地完成 MFi 认证，无需越狱、加密狗或外部认证服务器。
+- **Android 互联**：Android Auto、ICCOA CarLink、华为 HiCar 接收模块。
+- **车机集成**：比亚迪 DiLink 仪表与 HUD 导航/媒体信息输出；福特 SYNC+ 仪表转向投射（广播 + 本地 TCP 网关，见下）。
+- **老车机兼容**：支持 Android 4.2（API 17）及以上，覆盖 armeabi-v7a、x86 等 32 位平台。
+- **界面**：跟随系统语言，支持简体、繁体中文与英文、俄文、西班牙文等。
 
-![DiPlay home](site/assets/home.png)
+本分支新增的修复见下一节。
 
-## Current release — 0.4.0
+## 本分支的修复：视频首帧稳定性
 
-Install on the **car**, not the iPhone. No jailbreak, dongle, Mac, account or authentication server is required for use. Core CarPlay does not require ADB; optional dashboard, battery, wheel-speed and parked-video features do. Your head unit must permit APK installation. The APK installs on Android 4.2+ (API 17); the tested legacy baseline is Android 4.4 through 6.0, and it also runs on current Android versions. Wireless supports Wi-Fi Direct, the car's own hotspot, Existing Wi-Fi / Same LAN, and — on rooted units whose framework cannot open a hotspot at all — an experimental root hostapd mode (Settings → Advanced). Android 9 Wi-Fi Direct uses a firmware-dependent legacy path with generated group credentials and unverified requested frequency; see [Android 9 Wi-Fi Direct](docs/ANDROID9_WIFI_DIRECT.md). Android 10+ verifies its negotiated group frequency. See [Releases](https://gitee.com/JingRuirui/DiPlay-Legacy-Android/releases) for the current version and its notes.
+**问题**：车机连上后画面一直黑屏。解码器没有启动，或启动后没有输出帧，此后没有机制再次介入，只能重连。
 
-- Wired USB and wireless CarPlay with local authentication.
-- BYD HUD navigation with arrows, distance and street names on verified firmware.
-- Car hotspot support, improved audio buffering and saved receive diagnostics.
-- Automatic address discovery, fixed-channel Wi-Fi fallbacks and successful-configuration memory.
-- Icon/text size, resolution and frame rate; applying a display change reconnects CarPlay.
-- Local diagnostic export. Reports are sent only if you choose to share them.
-- Android phone integration offers wireless Baidu CarLife+ over the same Wi-Fi network or hotspot and a dedicated Android Auto entry point. Choose your main phone platform during setup or in Settings → Connection. See the [v0.4.0 release notes](docs/RELEASE-NOTES-0.4.0.md).
-- Legacy Android fallbacks for media keys, notification/services, USB configuration and requests, audio/video codecs, multidex and Java library APIs.
+**修复**：将"请求关键帧"与"重建解码器"拆为两条独立路径。
 
-This is **not an Apple-certified product**. The APK bundles an experimental accessory identity recovered from public Carlinkit firmware, not a newly provisioned MFi identity for DiPlay. A bundled private key is extractable. Acceptance after future iOS updates, reliability across head units and suitability of that identity for general distribution are unresolved. This release invites community testing; it is not a guarantee of universal compatibility.
+- **关键帧请求**：首帧渲染前，按 1 秒、1.5 秒、2 秒的自适应间隔持续向 iPhone 请求 IDR。该校验不依赖帧到达、不消耗重建预算、不要求解码器已就绪，因此静止画面与 configure 失败的会话都能被恢复。
+- **解码器重建**：仍然限制为"有帧到达 + 8 秒无输出 + 最多 3 次"，避免反复黑屏；重建时同步请求关键帧。
+- **重复配置**：新会话重发内容相同的 SPS/PPS 时，重新计时 8 秒窗口，不再出现整场会话不设超时的情况。
+- **画面刷新**：`RefreshPicture` 不再要求解码器存在。
 
-Android Auto support is built from the open-source DiAuto / Open Headunit receiver merged into this app. It is **not an official Google-certified Android Auto implementation**; whether a given phone connects depends on the phone, its Android Auto app and the vehicle, and compatibility is not guaranteed.
+实现位于 `shared/src/main/java/com/shilapi/xcertplay/media/FirstFrameWatchdog.kt`，
+单元测试 `FirstFrameWatchdogTest` 覆盖上述每种情形，基线说明见
+[docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md)。
 
-Earlier releases were tested on the development DiLink5.1 car: live windshield guidance and street names work, Car hotspot now starts CarPlay, and Wi-Fi Direct performance is substantially improved. Occasional audio cutouts remain and are deferred to a later update. The floating-map test build was installed on the development DiLink 5.1 car; feedback led to the pinch corrections in 0.2.9. Earlier wheel-speed and video contributions were tested on a BYD Tang with DiLink 5.0 and an iPhone 15 Pro on iOS 27; wheel-speed dead reckoning in tunnels remains unverified. Broader head-unit and iOS compatibility is not guaranteed. The HUD firmware scope and cleanup limits are documented in [BYD navigation](docs/BYD_NAVIGATION.md).
+## 福特仪表投射
 
-## What’s new in 0.2.14 (historical)
+SYNC+ 的仪表不读 CarPlay，只认两条出口：向预装仪表应用发百度导航词汇的广播，以及在本机 9293 等端口
+起一个网关，让原厂仪表进程自己连进来。两条出口同一份数据，由设置里的一个开关控制：
+**导航 → 福特 SYNC+ 仪表 → 仪表投射**，默认开启。
 
-- Searchable Settings, clear categories, quick controls and reconnect notices, with layouts for short screens and Arabic RTL.
-- **Interface size** from Automatic to 200% for DiPlay's own controls, separate from CarPlay picture sizing.
-- Default automatic connection choice: Last used, Wireless or USB; scheduled day/night appearance; more reliable car-button image selection.
-- Targeted USB/Bluetooth recovery, hotspot address discovery, video output on windows without hardware acceleration, and safer wireless handoff.
-- **Smooth video (experimental)**, off by default, with a latency tradeoff and no picture adjustments on its SurfaceView path.
-- Configurable wheel-key Siri, microphone-source fallback, optional audio-focus handling and BYD call-watcher repairs.
-- **Call echo cancellation** and **Clearer call voices**, experimental and off by default; opt-in changes apply at the next connection.
-- Album artwork proportions, system-bar-aware rotation/split-screen areas and recognition of an observed DiLink 3 cluster surface.
+- 数据源是 `CarPlayGlance`（iAP2 路线指引），转向码表在 `BaiduTurn`
+- 地图应用常先占 9293，网关每 5 秒重试补绑；一个端口都绑不上就整条不通，日志是 `no free navigation port`
+- 没映射过的苹果转向类型记进 `diplay_cluster_diag/unknown_types`，供后续补表
 
-See [0.2.14 release notes](docs/RELEASE-NOTES-0.2.14.md) and [validation](docs/VALIDATION.md) for contribution links and remaining physical tests. General stutter, calls/Siri, decoder and model-specific reports still need current-device evidence. [0.2.13 notes](docs/RELEASE-NOTES-0.2.13.md) remain available as historical guidance.
+细节见 [docs/FORD-CLUSTER-OUTPUT.md](docs/FORD-CLUSTER-OUTPUT.md)。
 
-If a problem remains, reproduce it on **the current release**, then use **Settings → Diagnostics → Save diagnostic report**. Android 10+ normally saves to **Downloads/DiPlay**; Android 9 uses the document picker. If unavailable, use **View report** or **Share** from the confirmation, which identifies external/private fallback storage. Review the `.txt` and add it to a matching [existing issue](https://github.com/CheryMark/DiPlay-Legacy-Android/issues), or [create one](https://github.com/CheryMark/DiPlay-Legacy-Android/issues/new/choose). Include vehicle/head-unit model, exact firmware and Android/DiLink, phone/iOS, connection backend, relevant settings, steps and failure time. Reports are shared only when you choose; never post your hotspot password.
+## 环境要求
 
-## Documentation
+- JDK 17 或以上
+- Android SDK，compileSdk 37
+- NDK `25.2.9519653`
+- Gradle 9.5（使用仓库内 wrapper 即可）
 
-[Existing Wi-Fi / Same LAN](docs/EXISTING_WIFI.md) keeps the iPhone and head unit
-on an external router. See the guide for setup, build requirements and the
-BYD DiLink 4.0 / Android 10 clean-install validation result.
+## 构建
 
-- [Install and connect](docs/INSTALL.md)
-- [Compatibility and troubleshooting](docs/COMPATIBILITY.md)
-- [Smooth wireless CarPlay](docs/SMOOTH_WIRELESS.md)
-- [Privacy and diagnostic reports](docs/PRIVACY.md)
-- [Build from source](docs/BUILD.md) — select `mobile` for the main DiPlay app; `maphost` is a map sample.
-- [Android mode design record](docs/ANDROID_MODE.md) and [DiAuto merge notes](docs/AA_MERGE_M0.md)
-- [What the protocol table means](docs/PHONE_LINK_PROTOCOLS.md) — protocol design history
-- [Emulator validation log](docs/AA_M5_EMULATOR_VALIDATION.md)
-- [Validation](docs/VALIDATION.md)
-- [Release notes](CHANGELOG.md)
-- [Credits and licenses](docs/THIRD_PARTY_NOTICES.md)
+首次构建前需要准备 libopus 源码：
 
-The app and release website are available in English, Arabic, Russian, Ukrainian, Spanish, Simplified Chinese and Traditional Chinese (Taiwan). Traditional Chinese uses Taiwan wording; the app also recognizes Hong Kong/Macao and explicit Hant selections without claiming separate regional translations. Choose the app language in Settings; on Android 13+, it stays synchronized with Android’s per-app language setting.
+```sh
+python3 scripts/prepare-libopus.py
+```
 
-## Source and credits
+然后构建 debug 包：
 
-Based on [xcertplay](https://github.com/shilapi/xcertplay), GPL-3.0. The home/settings UI and website adapt [DiAuto](https://github.com/shihabal3amri/DiAuto), AGPL-3.0; that license is included in `docs/licenses`. Preserve those notices when distributing modifications. CarPlay and its icon belong to Apple Inc., and Android Auto to Google LLC; no Apple, Google or BYD affiliation or endorsement is implied.
+```sh
+./gradlew :mobile:assembleDebug
+```
 
-This repository starts with a clean public source snapshot. Local research, tester reports and release-signing secrets are excluded. The source corresponding to the APK is provided with every release, with one explicit exception: the two experimental runtime identity files bundled in the APK are provisioned locally at release time and are not part of the source archive, so a source-only build does not reproduce the release APK's authentication function. Those assets are described in the build instructions and notices.
+产物位于 `mobile/build/outputs/apk/debug/`。
 
-## Community & Feedback
+| 项目 | 值 |
+| --- | --- |
+| 应用 ID | `com.shihab.diplay` |
+| minSdk | 17（Android 4.2） |
+| 版本 | 0.4.10（versionCode 168） |
 
-- **Community Group**: Questions? Join our [Telegram group](https://t.me/+FQCcR9w17mJkM2Q0) for help and discussion.
-- **Issues & Discussions**: Feel free to discuss questions and issues in [GitHub Issues](https://github.com/CheryMark/DiPlay-Legacy-Android/issues). We will reply whenever time permits.
-- **Check Real Android OS Version**: If installation fails (e.g. "There was a problem parsing the package"), your aftermarket head unit may have a spoofed system version (such as fake Android 10/11/12 on top of real Android 4.4/5.1). You can use this head unit inspection tool provided by [@493330227-wq](https://github.com/493330227-wq) to check your genuine Android version and API level:  
-  👉 **[headunit-version-inspector](https://github.com/493330227-wq/headunit-version-inspector)**
-- **Attach Diagnostic Logs**: When reporting a specific problem, attaching detailed diagnostic logs (via **Settings → Diagnostics → Save diagnostic report**, automatically exported to USB/SD cards since v0.2.27) and environment details (head-unit model, Android version, iPhone/iOS version) is strongly recommended.
-- **Contributions Welcome**: Pull Requests (PRs) from experienced developers are warmly welcomed to help improve compatibility across various legacy automotive hardware!
-- ⭐ **Support**: If this project is helpful to you, please give it a **Star**!
+## 安装
 
+应用安装在车机上，不是 iPhone。SYNC+ 需要在系统中允许安装第三方 APK；debug 包为 debug 签名。
 
+## 签名
+
+本仓不提供任何能在 SYNC+ 上安装的签名文件。没有对应的签名可能无法在 sync+ 上进行正常安装。
+
+## 许可
+
+- [xcertplay](https://github.com/shilapi/xcertplay)：GPL-3.0。
+- [DiPlay](https://github.com/shihabal3amri/DiPlay)：本项目上游。
+- [DiAuto](https://github.com/shihabal3amri/DiAuto)：界面交互来源，AGPL-3.0。
+
+修改后再分发时，请保留 `docs/THIRD_PARTY_NOTICES.md` 与 `docs/licenses/` 中的声明。

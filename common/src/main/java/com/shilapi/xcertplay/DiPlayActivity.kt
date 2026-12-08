@@ -108,6 +108,7 @@ internal enum class SettingsSection {
     LOCATION,
     CLUSTER_MAP,
     BYD_NAVIGATION,
+    FORD_CLUSTER,
     PERMISSIONS_AND_HELP,
     ABOUT,
     LANGUAGE,
@@ -125,7 +126,11 @@ internal object SettingsInformationArchitecture {
         ),
         SettingsCategory.DISPLAY to setOf(SettingsSection.DISPLAY_AND_PERFORMANCE),
         SettingsCategory.AUDIO to setOf(SettingsSection.AUDIO_ROUTING),
-        SettingsCategory.NAVIGATION to setOf(SettingsSection.LOCATION, SettingsSection.BYD_NAVIGATION),
+        SettingsCategory.NAVIGATION to setOf(
+            SettingsSection.LOCATION,
+            SettingsSection.FORD_CLUSTER,
+            SettingsSection.BYD_NAVIGATION,
+        ),
         SettingsCategory.VEHICLE to setOf(
             SettingsSection.CARPLAY_CONTROLS,
             SettingsSection.WHEEL_KEYS,
@@ -3092,6 +3097,19 @@ class DiPlayActivity : ComponentActivity() {
                     BydOutputSettings.hudSong(this)) { BydOutputSettings.setHudSong(this, it) }
             }
             clusterSongSwitch(card)
+        }
+        filteredSection(content, SettingsSection.FORD_CLUSTER,
+            getString(R.string.settings_ford_cluster_section), R.drawable.ic_dp_navigation) { card ->
+            toggle(card, getString(R.string.settings_ford_cluster),
+                getString(R.string.settings_ford_cluster_description),
+                com.shilapi.xcertplay.hud.FordClusterSettings.enabled(this)) { enabled ->
+                com.shilapi.xcertplay.hud.FordClusterSettings.setEnabled(this, enabled)
+                if (enabled) {
+                    com.shilapi.xcertplay.hud.BaiduClusterOutput.start(this)
+                } else {
+                    com.shilapi.xcertplay.hud.BaiduClusterOutput.shutdown()
+                }
+            }
         }
         filteredSection(content, SettingsSection.PERMISSIONS_AND_HELP,
             getString(R.string.permissions_and_connection_help), R.drawable.ic_dp_permissions) { card ->
