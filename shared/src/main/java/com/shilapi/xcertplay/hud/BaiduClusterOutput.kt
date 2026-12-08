@@ -92,7 +92,7 @@ object BaiduClusterOutput {
             CarPlayGlance.addListener(glanceListener)
         }
         worker.start { publish(CarPlayGlance.snapshot()) }
-        FordHudGateway.start(::currentGuidance)
+        FordHudGateway.start(FordClusterSettings.ports(app), ::currentGuidance)
     }
 
     /** CarPlay session ended: drop queued work and close the card, as the phone's session owns it. */
@@ -111,6 +111,15 @@ object BaiduClusterOutput {
         worker.clear()
         if (wasListening) CarPlayGlance.removeListener(glanceListener)
         Log.i(TAG, "cluster output switched off; gateway ports released")
+    }
+
+    /** The port list changed: rebind the gateway, leave the broadcast side alone. */
+    fun restartGateway(context: Context) {
+        val app = context.applicationContext
+        if (!FordClusterSettings.enabled(app)) return
+        synchronized(lock) { appContext = app }
+        FordHudGateway.stop()
+        FordHudGateway.start(FordClusterSettings.ports(app), ::currentGuidance)
     }
 
     /** Another app wants the ports: give them up until the next start. */

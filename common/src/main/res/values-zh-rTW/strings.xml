@@ -994,4 +994,7 @@
     <string name="settings_ford_cluster_section">福特 SYNC+ 儀表</string>
     <string name="settings_ford_cluster">儀表投射</string>
     <string name="settings_ford_cluster_description">將導航轉向送到 SYNC+ 儀表：向儀表應用程式發送廣播，並在本機 9293 等連接埠提供閘道。關閉後兩條出口一起停止。</string>
+    <string name="settings_ford_cluster_ports">額外連接埠</string>
+    <string name="settings_ford_cluster_ports_default">預設</string>
+    <string name="settings_ford_cluster_ports_description">不同車型的儀表連的連接埠不一樣。內建 9293、9394、9410、54321–54326；其他連接埠用逗號追加，例如 9294,54330，儲存後閘道立即重新綁定。</string>
 </resources>
