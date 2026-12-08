@@ -942,5 +942,6 @@
     <string name="settings_ford_cluster_description">يرسل إرشادات المنعطفات إلى لوحة SYNC+: بثّ إلى تطبيق اللوحة وبوابة محلية على المنفذ 9293 والمنافذ البديلة. إيقاف الخيار يوقف القناتين.</string>
     <string name="settings_ford_cluster_ports">منافذ إضافية</string>
     <string name="settings_ford_cluster_ports_default">افتراضي</string>
-    <string name="settings_ford_cluster_ports_description">تتصل لوحة العدادات بمنفذ مختلف حسب الطراز. المدمج: 9293، 9394، 9410، 54321-54326. أضف غيرها مفصولة بفواصل مثل 9294,54330؛ تُعاد البوابة عند الحفظ.</string>
+    <string name="settings_ford_cluster_ports_description">تتصل لوحة العدادات بمنفذ مختلف حسب الطراز. المدمج: 9293، 9394، 9410، 54321-54326. أضف غيرها بفواصل أو كنطاق مثل 9300-9310؛ تُعاد البوابة عند الحفظ وتتذكر المنفذ الفعلي.</string>
+    <string name="settings_ford_cluster_learned">محفوظ %1$d</string>
 </resources>

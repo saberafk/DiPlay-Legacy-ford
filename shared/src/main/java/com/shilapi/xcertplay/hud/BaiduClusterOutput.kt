@@ -92,6 +92,14 @@ object BaiduClusterOutput {
             CarPlayGlance.addListener(glanceListener)
         }
         worker.start { publish(CarPlayGlance.snapshot()) }
+        // Remember which port this unit dials; it is bound first from the next start on, so a model
+        // whose port is not in the built-in list avoids a whole refetch cycle on every boot.
+        FordHudGateway.onPortLearned = { port ->
+            if (FordClusterSettings.learnedPort(app) != port) {
+                FordClusterSettings.setLearnedPort(app, port)
+                Log.i(TAG, "instrument dialled port " + port + "; remembered for the next start")
+            }
+        }
         FordHudGateway.start(FordClusterSettings.ports(app), ::currentGuidance)
     }
 

@@ -75,6 +75,8 @@ internal object FordHudGateway {
     @Volatile private var ports: List<Int> = BaiduHudWire.NAVIGATION_PORTS
     /** The local port a client last authenticated on, i.e. the port this unit actually dials. */
     @Volatile private var lastAcceptedPort = 0
+    /** Called once per authenticating client with the local port it used; the caller persists it. */
+    @Volatile var onPortLearned: ((Int) -> Unit)? = null
     @Volatile private var running = false
     @Volatile private var handshaked = false
     @Volatile private var lastManeuver = ""
@@ -335,7 +337,9 @@ internal object FordHudGateway {
     }
 
     private fun authenticate(client: Client, number: Int) {
-        lastAcceptedPort = runCatching { client.socket.localPort }.getOrDefault(0)
+        val dialled = runCatching { client.socket.localPort }.getOrDefault(0)
+        lastAcceptedPort = dialled
+        if (dialled != 0) runCatching { onPortLearned?.invoke(dialled) }
         val reply = JSONObject()
             .put("serverType", 1)
             .put("serverVersion", AUTH_SERVER_VERSION)

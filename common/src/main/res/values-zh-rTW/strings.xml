@@ -1010,5 +1010,6 @@
     <string name="settings_ford_cluster_description">將導航轉向送到 SYNC+ 儀表：向儀表應用程式發送廣播，並在本機 9293 等連接埠提供閘道。關閉後兩條出口一起停止。</string>
     <string name="settings_ford_cluster_ports">額外連接埠</string>
     <string name="settings_ford_cluster_ports_default">預設</string>
-    <string name="settings_ford_cluster_ports_description">不同車型的儀表連的連接埠不一樣。內建 9293、9394、9410、54321–54326；其他連接埠用逗號追加，例如 9294,54330，儲存後閘道立即重新綁定。</string>
+    <string name="settings_ford_cluster_ports_description">不同車型的儀表連的連接埠不一樣。內建 9293、9394、9410、54321–54326；其他連接埠用逗號或範圍追加（如 9300-9310），儲存後閘道立即重新綁定。儀表真正連過的連接埠會被記住，下次優先綁定。</string>
+    <string name="settings_ford_cluster_learned">已記 %1$d</string>
 </resources>

@@ -1061,5 +1061,6 @@
     <string name="settings_ford_cluster_description">Sends turn-by-turn guidance to the SYNC+ instrument: broadcasts to the instrument app, and a localhost gateway on port 9293 and its alternates. Turning it off stops both.</string>
     <string name="settings_ford_cluster_ports">Extra ports</string>
     <string name="settings_ford_cluster_ports_default">Default</string>
-    <string name="settings_ford_cluster_ports_description">The instrument process dials a different port on different models. Built in: 9293, 9394, 9410, 54321-54326. Append others comma separated, for example 9294,54330; the gateway rebinds when you save.</string>
+    <string name="settings_ford_cluster_ports_description">The instrument process dials a different port on different models. Built in: 9293, 9394, 9410, 54321-54326. Append others comma separated or as a range (9300-9310); the gateway rebinds on save, and the port the instrument actually dialled is remembered and bound first next time.</string>
+    <string name="settings_ford_cluster_learned">learnt %1$d</string>
 </resources>
