@@ -145,8 +145,12 @@ object BaiduClusterOutput {
         }
         val (rm, rs) = synchronized(lock) { remainMetres to remainSeconds }
         val open = synchronized(lock) { navigationOpen }
+        // Package names for the ports other apps hold: the gateway only knows the uids.
+        val context = synchronized(lock) { appContext }
+        val held = LocalPortTable.describe(context, FordHudGateway.heldPorts())
         return "fordCluster listening=" + listening + " open=" + open + turn +
-            " remain=" + (rm ?: -1) + "m/" + (rs ?: -1) + "s " + FordHudGateway.describe()
+            " remain=" + (rm ?: -1) + "m/" + (rs ?: -1) + "s " + FordHudGateway.describe() +
+            " heldBy=" + held
     }
 
     private fun publish(snapshot: CarPlayGlance.Snapshot) {
