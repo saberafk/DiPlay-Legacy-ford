@@ -92,6 +92,7 @@ internal enum class SettingsSection {
     LOCATION,
     CLUSTER_MAP,
     BYD_NAVIGATION,
+    FORD_CLUSTER,
     PERMISSIONS_AND_HELP,
     ABOUT,
     LANGUAGE,
@@ -109,7 +110,11 @@ internal object SettingsInformationArchitecture {
         ),
         SettingsCategory.DISPLAY to setOf(SettingsSection.DISPLAY_AND_PERFORMANCE),
         SettingsCategory.AUDIO to setOf(SettingsSection.AUDIO_ROUTING),
-        SettingsCategory.NAVIGATION to setOf(SettingsSection.LOCATION, SettingsSection.BYD_NAVIGATION),
+        SettingsCategory.NAVIGATION to setOf(
+            SettingsSection.LOCATION,
+            SettingsSection.BYD_NAVIGATION,
+            SettingsSection.FORD_CLUSTER,
+        ),
         SettingsCategory.VEHICLE to setOf(
             SettingsSection.CARPLAY_CONTROLS,
             SettingsSection.WHEEL_KEYS,

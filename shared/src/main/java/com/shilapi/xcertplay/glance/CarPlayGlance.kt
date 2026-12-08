@@ -32,10 +32,27 @@ object CarPlayGlance {
     /** Called with each new snapshot, on the thread that changed it. */
     @Volatile var listener: ((Snapshot) -> Unit)? = null
 
+    // Outputs that follow the glance for their whole lifetime (the cluster output). Kept apart from
+    // [listener] because that one is a single mutable slot owned by the widget.
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<(Snapshot) -> Unit>()
+
+    fun addListener(observer: (Snapshot) -> Unit) {
+        listeners += observer
+    }
+
+    fun removeListener(observer: (Snapshot) -> Unit) {
+        listeners -= observer
+    }
+
+    private fun notifyChanged(changed: Snapshot) {
+        listener?.invoke(changed)
+        for (observer in listeners) runCatching { observer(changed) }
+    }
+
     /** Refresh time-dependent guidance even when no new metadata frame has arrived. */
     fun snapshot(): Snapshot {
         val (changed, current) = synchronized(this) { publishLocked() to last }
-        changed?.let { listener?.invoke(it) }
+        changed?.let(::notifyChanged)
         return current
     }
 
@@ -49,7 +66,7 @@ object CarPlayGlance {
             }
             publishLocked()
         }
-        changed?.let { listener?.invoke(it) }
+        changed?.let(::notifyChanged)
     }
 
     fun setConnected(next: Boolean) {
@@ -62,7 +79,7 @@ object CarPlayGlance {
             }
             publishLocked()
         }
-        changed?.let { listener?.invoke(it) }
+        changed?.let(::notifyChanged)
     }
 
     private fun publishLocked(): Snapshot? {

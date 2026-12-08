@@ -242,4 +242,20 @@ internal fun DiPlayActivity.addNavigationSections(content: LinearLayout) {
         }
         clusterSongSwitch(card)
     }
+    // Ford SYNC+: the instrument is fed by Baidu ClusterOutput (broadcast + localhost gateway), no
+    // BYD receiver involved. One switch, on by default; extra ports for models whose instrument dials
+    // something else.
+    filteredSection(content, SettingsSection.FORD_CLUSTER,
+        getString(R.string.settings_ford_cluster_section), R.drawable.ic_dp_navigation) { card ->
+        toggle(card, getString(R.string.settings_ford_cluster),
+            getString(R.string.settings_ford_cluster_description),
+            com.shilapi.xcertplay.hud.FordClusterSettings.enabled(this)) { enabled ->
+            com.shilapi.xcertplay.hud.FordClusterSettings.setEnabled(this, enabled)
+            if (enabled) {
+                com.shilapi.xcertplay.hud.BaiduClusterOutput.start(this)
+            } else {
+                com.shilapi.xcertplay.hud.BaiduClusterOutput.shutdown()
+            }
+        }
+    }
 }

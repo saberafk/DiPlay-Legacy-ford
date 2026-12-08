@@ -1,3 +1,8 @@
+# Unreleased
+
+- Add Ford SYNC+ instrument cluster output behind one switch (Settings → Navigation → Ford SYNC+ cluster → Cluster projection, on by default): turn-by-turn guidance now reaches the instrument through the two exits it accepts, broadcasts to the preinstalled instrument app and a localhost gateway on 9293/9394/9410/54321..54326 (`BaiduClusterOutput`, `FordHudGateway`, `BaiduHudWire`). Unmapped Apple maneuver types are counted in the diagnostics prefs instead of being silently drawn as straight. See [docs/FORD-CLUSTER-OUTPUT.md](docs/FORD-CLUSTER-OUTPUT.md).
+- Decouple the first-frame keyframe rescue from the risky decoder rebuild (`FirstFrameWatchdog`): the rescue now repeats on a 1 s / 1.5 s / 2 s cadence regardless of the frame flow, the keyframe-wait gate or the rebuild budget; a rebuild stays locked to "frames arriving + 8 s + 3 attempts". A byte-identical SPS/PPS re-sent by a new session re-arms the deadline instead of leaving it disarmed.
+
 # DiPlay 0.4.19 — 2026-12-18
 
 - Fix severe rhythmic stuttering on wireless CarPlay (`type=102` AAC-LC) when using the `100 ms` low-latency music buffer preset: raise `MediaAudioBuffer.LOW_LATENCY_SYNC_BACKLOG_MS` to `600 ms` so `AudioPacketQueue` no longer slices 4–6 packets off every 18-packet (`384–418 ms`) wireless burst, and keep media `AudioTrack` ring capacity at least `500 ms` (`MIN_MEDIA_TRACK_BUFFER_MILLIS`) while preserving the `100 ms` start threshold.
