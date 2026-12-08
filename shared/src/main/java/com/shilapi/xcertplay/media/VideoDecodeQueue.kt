@@ -19,6 +19,9 @@ internal sealed interface VideoJob {
     data class DetachSurface(val request: SurfaceDetachRequest) : VideoJob
     /** Ask the iPhone for a keyframe, so a surface that just came back gets a picture without waiting for motion. */
     data object RefreshPicture : VideoJob
+    /** Create the decoder for [codec] before its config arrives, so the hardware create overlaps the
+     *  session handshake instead of delaying the first frame. */
+    data class Prewarm(val codec: VideoCodec) : VideoJob
     /** Issue #315: legacy reverse strategy — release the codec and stop the input pump. */
     data object ReleaseForReverse : VideoJob
     /** Issue #315: legacy reverse strategy — cold-start the codec after the exit delay. */

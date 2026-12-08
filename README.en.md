@@ -8,17 +8,23 @@ for Ford SYNC+ 1.0 head units.
 
 ## Features
 
-Inherited from upstream:
+Inherited from upstream (chery-coder/DiPlay-Legacy-Android):
 
 - **CarPlay receiver**: wired USB and wireless (Wi-Fi Direct, the car's own hotspot, or the same LAN),
   with local MFi authentication. No jailbreak, dongle or external authentication server required.
-- **Android interconnects**: Android Auto, ICCOA CarLink and Huawei HiCar receivers.
-- **Head-unit integration**: BYD DiLink cluster and HUD output for navigation and media; Ford SYNC+ cluster
-  turn guidance (broadcasts plus a localhost gateway, see below).
+- **Phone interconnects**: Baidu CarLife+, Android Auto, ICCOA CarLink and Huawei HiCar receivers.
+- **Head-unit integration**: BYD DiLink cluster and HUD output for navigation and media.
 - **Legacy support**: Android 4.2 (API 17) and above, including armeabi-v7a and x86 32-bit platforms.
 - **UI**: follows the system language; Simplified and Traditional Chinese, English, Russian, Spanish and others.
 
-The fixes added by this branch are described below.
+Added by this branch (saberafk/DiPlay-Legacy-ford):
+
+- **Video first frame**: the keyframe rescue and the decoder rebuild are separate decisions, see below.
+- **Decoder startup**: the codec is prewarmed when the session starts (overlapping the handshake),
+  a reconnect adopts the parked codec from the warm pool (no create at all), and three failed
+  configures put it into a 12 s cooldown. See "Video first frame" below.
+- **Ford SYNC+ cluster turn guidance**: broadcasts plus a localhost gateway, one switch, on by default;
+  the port the instrument actually dialled is remembered and bound first. See "Ford cluster output" below.
 
 ## Fixes in this branch: video first-frame stability
 
@@ -37,8 +43,19 @@ never outputs, and nothing touches it again — the only recovery was reconnecti
   window instead of leaving the session without a deadline.
 - **Picture refresh**: `RefreshPicture` no longer requires a live decoder.
 
-Implementation: `shared/src/main/java/com/shilapi/xcertplay/media/FirstFrameWatchdog.kt`.
-Unit tests: `FirstFrameWatchdogTest`, one case per situation above. Baseline write-up:
+Three more pieces keep the 4 s create out of the first-frame path:
+
+- **Prewarm**: the main-screen decoder starts creating as soon as the session renderer exists (create
+  only, no configure), so the 4 s overlaps the handshake; a codec no config ever claims is released
+  after two minutes instead of holding a VPU instance.
+- **Warm pool**: a decoder that actually rendered is parked for two minutes and the next session with
+  the same mime and size adopts it (setOutputSurface + flush + re-submit CSD, no create); a codec
+  replaced by a forced rebuild, or one whose surface died, is never parked.
+- **Cooldown**: three failed configures put the decoder into a 12 s cooldown that only drops the chain
+  and asks for a keyframe, instead of paying 4 s again for every arriving frame.
+
+Implementation: `FirstFrameWatchdog.kt` and `VideoDecoderWarmPool.kt` under
+`shared/src/main/java/com/shilapi/xcertplay/media/`. Unit tests: `FirstFrameWatchdogTest`. Baseline:
 [docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md).
 
 ## Ford cluster output

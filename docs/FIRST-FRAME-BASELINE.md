@@ -74,11 +74,36 @@ frame stops the rescue. Arm state is an explicit boolean, never a timestamp comp
   dead spot: the 8 s deadline armed at nanoTime 0, the still picture, the re-sent config, and the
   rescue outliving both the budget and the decoder.
 
+## Decoder startup: prewarm, warm pool, cooldown
+
+The 4 s create is not something the rescue can shorten; it has to be moved out of the way or paid
+again on every reconnect. Three pieces from the CarMoreNext build do that, and this branch now has
+them:
+
+- **Prewarm.** `CarPlayHostActivity` asks the sink for the likely codec right after the session's
+  renderer is built; the worker only runs `createDecoder`, so the hardware create overlaps the
+  Wi-Fi/USB handshake instead of sitting in front of the first frame. A codec nobody configures is
+  released after two minutes (`PREWARM_TTL_MILLIS`), because it is holding a VPU instance.
+- **Warm pool.** A decoder that actually rendered a frame is parked for up to two minutes and
+  adopted by the next session with the same mime and size: `setOutputSurface` + `flush` +
+  re-submit CSD, no create and no configure. A wedged codec (`recover(forceRebuild = true)`) and a
+  codec whose surface died are never parked.
+- **Configure cooldown.** One configure costs about 4 s here. Three consecutive failures put the
+  decoder into a 12 s cooldown that only drops the chain and asks for a keyframe, instead of paying
+  4 s for every arriving frame.
+
+Earlier builds of this fork did the opposite: every recovery rebuilt the codec, and a failing
+configure was retried per frame. On this hardware that is a continuously black screen, which is what
+the cooldown exists to stop.
+
 ## Discipline
 
-- Do not treat "a faster first frame" as a goal. Earlier or more frequent rebuilds, configure
-  retries and warm-pool take-overs were all measured on the car and were worse.
+- Do not treat "a faster first frame" as a goal. Earlier or more frequent **rebuilds** were measured
+  on the car and were worse. Prewarm, the warm pool and the configure cooldown are a different
+  thing: they do not rebuild anything, they stop the 4 s create from sitting in the critical path
+  and stop a failing configure from repeating.
 - Prefer the stable change: one state path fewer, one duplicate flush fewer, no touching the codec
   while no frame arrives.
-- Before evaluating any first-frame change, ask which side it is on: the rescue (lossless) or the
-  rebuild (risky). The rebuild side is off limits by default.
+- Before evaluating any first-frame change, ask which side it is on: the rescue (lossless), the
+  rebuild (risky), or the startup path (neither - moving the create, not repeating it). The rebuild
+  side is off limits by default.

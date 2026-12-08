@@ -5417,6 +5417,14 @@ class CarPlayHostActivity : ComponentActivity() {
             controllerGeneration = controllerGeneration,
         )
         sink = renderer
+        // [prewarm] The main-screen hardware create takes ~4 s on this class of head unit; start it now
+        // so it overlaps the session handshake instead of delaying the first frame.
+        runCatching {
+            renderer.prewarmLikelyCodec(
+                if (hevcEnabled) com.shilapi.xcertplay.airplay.VideoCodec.H265
+                else com.shilapi.xcertplay.airplay.VideoCodec.H264,
+            )
+        }
         renderer.setOnAudioFocusGainListener {
             runOnUiThread {
                 if (activeAirPlaySession != null && !AirPlayPersistence.loadCarBluetoothAudio(this)) {
