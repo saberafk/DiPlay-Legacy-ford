@@ -2,43 +2,68 @@
 
 [English](README.en.md)
 
-从 [chery-coder/DiPlay-Legacy-Android](https://github.com/chery-coder/DiPlay-Legacy-Android) 和
-[shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay) 改出来的分支，目标车机是福特 SYNC+ 1.0。
+基于 [chery-coder/DiPlay-Legacy-Android](https://github.com/chery-coder/DiPlay-Legacy-Android) 与
+[shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay) 的分支，针对福特 SYNC+ 1.0 车机做兼容性修复与验证。
 
-自己用的分支：改动只在这里，没往原作者仓库提 PR。
+## 功能
 
-## 改了什么
+继承自上游的能力：
 
-**视频首帧卡死。** 现象是连上以后一直黑屏。不是慢，是不出画：解码器没起来，或者起来了不出帧，
-之后也没有任何东西再去管它。
+- **CarPlay 接收端**：有线 USB 与无线连接（Wi-Fi Direct、车机热点、同一局域网），本地完成 MFi 认证，无需越狱、加密狗或外部认证服务器。
+- **Android 互联**：Android Auto、ICCOA CarLink、华为 HiCar 接收模块。
+- **车机集成**：比亚迪 DiLink 仪表与 HUD 导航/媒体信息输出。
+- **老车机兼容**：支持 Android 4.2（API 17）及以上，覆盖 armeabi-v7a、x86 等 32 位平台。
+- **界面**：跟随系统语言，支持简体、繁体中文与英文、俄文、西班牙文等。
 
-做法是把两件事拆开：
+本分支新增的修复见下一节。
 
-- **一直要关键帧。** 首帧没出来就按 1 秒、1.5 秒、2 秒的间隔反复向 iPhone 要 IDR，不管有没有
-  帧进来，不管解码器在不在。iPhone 不推流（静止画面）和 configure 失败的会话，靠这一条救回来。
-- **重建解码器还是加锁。** 帧在进、8 秒没出画、最多重建 3 次。避免画面反复黑。
-- 新会话重发同一份 SPS/PPS 时，现在会重新计算这个 8 秒。以前是一短路整场都不管了。
-- `RefreshPicture` 不再要求解码器存在才干活。
+## 本分支的修复：视频首帧稳定性
 
-一句经验：别把"首帧更快"当目标。更早、更频繁地重建试过，实车更差。
+**问题**：车机连上后画面一直黑屏。解码器没有启动，或启动后没有输出帧，此后没有机制再次介入，只能重连。
 
-细节在 [docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md)，用例在
-`shared/src/test/java/com/shilapi/xcertplay/media/FirstFrameWatchdogTest.kt`。
+**修复**：将"请求关键帧"与"重建解码器"拆为两条独立路径。
 
-## 编译
+- **关键帧请求**：首帧渲染前，按 1 秒、1.5 秒、2 秒的自适应间隔持续向 iPhone 请求 IDR。该校验不依赖帧到达、不消耗重建预算、不要求解码器已就绪，因此静止画面与 configure 失败的会话都能被恢复。
+- **解码器重建**：仍然限制为"有帧到达 + 8 秒无输出 + 最多 3 次"，避免反复黑屏；重建时同步请求关键帧。
+- **重复配置**：新会话重发内容相同的 SPS/PPS 时，重新计时 8 秒窗口，不再出现整场会话不设超时的情况。
+- **画面刷新**：`RefreshPicture` 不再要求解码器存在。
 
-要 JDK 17+、Android SDK（compileSdk 37）、NDK `25.2.9519653`。
+实现位于 `shared/src/main/java/com/shilapi/xcertplay/media/FirstFrameWatchdog.kt`，
+单元测试 `FirstFrameWatchdogTest` 覆盖上述每种情形，基线说明见
+[docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md)。
+
+## 环境要求
+
+- JDK 17 或以上
+- Android SDK，compileSdk 37
+- NDK `25.2.9519653`
+- Gradle 9.5（使用仓库内 wrapper 即可）
+
+## 构建
+
+首次构建前需要准备 libopus 源码：
 
 ```sh
-python3 scripts/prepare-libopus.py    # 拉 libopus 源码，跑一次就够
+python3 scripts/prepare-libopus.py
+```
+
+然后构建 debug 包：
+
+```sh
 ./gradlew :mobile:assembleDebug
 ```
 
-产物在 `mobile/build/outputs/apk/debug/`。包名 `com.shihab.diplay`，minSdk 17，当前版本 0.4.10（vc168）。
+产物位于 `mobile/build/outputs/apk/debug/`。
 
-## 装车机
+| 项目 | 值 |
+| --- | --- |
+| 应用 ID | `com.shihab.diplay` |
+| minSdk | 17（Android 4.2） |
+| 版本 | 0.4.10（versionCode 168） |
 
-装在车机上，不是 iPhone。SYNC+ 得允许装第三方 APK；debug 包就是 debug 签名。
+## 安装
+
+应用安装在车机上，不是 iPhone。SYNC+ 需要在系统中允许安装第三方 APK；debug 包为 debug 签名。
 
 ## 签名
 
@@ -46,5 +71,8 @@ python3 scripts/prepare-libopus.py    # 拉 libopus 源码，跑一次就够
 
 ## 许可
 
-xcertplay 是 GPL-3.0，DiPlay 的界面来自 DiAuto（AGPL-3.0）。改了再分发的话，
-`docs/THIRD_PARTY_NOTICES.md` 和 `docs/licenses/` 别删。
+- [xcertplay](https://github.com/shilapi/xcertplay)：GPL-3.0。
+- [DiPlay](https://github.com/shihabal3amri/DiPlay)：本项目上游。
+- [DiAuto](https://github.com/shihabal3amri/DiAuto)：界面交互来源，AGPL-3.0。
+
+修改后再分发时，请保留 `docs/THIRD_PARTY_NOTICES.md` 与 `docs/licenses/` 中的声明。

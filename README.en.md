@@ -3,48 +3,76 @@
 [简体中文](README.md)
 
 A branch forked from [chery-coder/DiPlay-Legacy-Android](https://github.com/chery-coder/DiPlay-Legacy-Android)
-and [shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay), aimed at Ford SYNC+ 1.0 head units.
+and [shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay), fixing and validating compatibility
+for Ford SYNC+ 1.0 head units.
 
-Personal branch: changes stay here, no PRs to the original repositories.
+## Features
 
-## What changed
+Inherited from upstream:
 
-**Video dead on first frame.** You connect, and the screen stays black. It is not slow decoding: the
-codec either never starts or never outputs, and after that nothing touches it again.
+- **CarPlay receiver**: wired USB and wireless (Wi-Fi Direct, the car's own hotspot, or the same LAN),
+  with local MFi authentication. No jailbreak, dongle or external authentication server required.
+- **Android interconnects**: Android Auto, ICCOA CarLink and Huawei HiCar receivers.
+- **Head-unit integration**: BYD DiLink cluster and HUD output for navigation and media.
+- **Legacy support**: Android 4.2 (API 17) and above, including armeabi-v7a and x86 32-bit platforms.
+- **UI**: follows the system language; Simplified and Traditional Chinese, English, Russian, Spanish and others.
 
-The fix splits that into two separate things:
+The fixes added by this branch are described below.
 
-- **Keep asking for a keyframe.** While no first frame has shown, ask the iPhone for an IDR every
-  1 s, 1.5 s, then 2 s. It does not care whether frames are arriving, or whether a decoder exists.
-  A still picture (the iPhone stopped pushing) and a session whose configure failed are both
-  recovered by this alone.
-- **Rebuilding the decoder stays gated.** Frames arriving, 8 s with nothing on screen, at most 3
-  rebuilds. Otherwise the screen keeps blanking.
-- A new session that re-sends the same SPS/PPS now restarts that 8 s window. It used to short-circuit
-  and leave the session unattended.
-- `RefreshPicture` no longer requires a live decoder to do anything.
+## Fixes in this branch: video first-frame stability
 
-One thing learned the hard way: do not chase a faster first frame. Earlier and more frequent rebuilds
-were tried, and they were worse on the car.
+**Symptom**: after connecting, the screen stays black. The codec either never starts or starts and
+never outputs, and nothing touches it again — the only recovery was reconnecting.
 
-Details: [docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md). Tests:
-`shared/src/test/java/com/shilapi/xcertplay/media/FirstFrameWatchdogTest.kt`.
+**Fix**: the keyframe request and the decoder rebuild are now two independent paths.
+
+- **Keyframe requests**: before the first frame renders, an IDR is requested every 1 s, 1.5 s and
+  then 2 s. This path does not depend on frames arriving, does not consume the rebuild budget and
+  does not require a live decoder, so both a still picture and a session whose configure failed are
+  recovered.
+- **Decoder rebuild**: still bounded to "frames arriving + 8 s without output + at most 3 attempts"
+  so the screen cannot blank in a loop; a rebuild also requests a keyframe.
+- **Duplicate configuration**: a new session that re-sends an identical SPS/PPS restarts the 8 s
+  window instead of leaving the session without a deadline.
+- **Picture refresh**: `RefreshPicture` no longer requires a live decoder.
+
+Implementation: `shared/src/main/java/com/shilapi/xcertplay/media/FirstFrameWatchdog.kt`.
+Unit tests: `FirstFrameWatchdogTest`, one case per situation above. Baseline write-up:
+[docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md).
+
+## Requirements
+
+- JDK 17 or later
+- Android SDK, compileSdk 37
+- NDK `25.2.9519653`
+- Gradle 9.5 (the bundled wrapper is enough)
 
 ## Build
 
-Needs JDK 17+, Android SDK (compileSdk 37) and NDK `25.2.9519653`.
+Fetch the libopus sources once before the first build:
 
 ```sh
-python3 scripts/prepare-libopus.py    # fetches the libopus sources, once
+python3 scripts/prepare-libopus.py
+```
+
+Then build the debug APK:
+
+```sh
 ./gradlew :mobile:assembleDebug
 ```
 
-The APK lands in `mobile/build/outputs/apk/debug/`. Application id `com.shihab.diplay`, minSdk 17,
-currently 0.4.10 (vc168).
+The APK is written to `mobile/build/outputs/apk/debug/`.
+
+| Item | Value |
+| --- | --- |
+| Application id | `com.shihab.diplay` |
+| minSdk | 17 (Android 4.2) |
+| Version | 0.4.10 (versionCode 168) |
 
 ## Install
 
-On the car, not the iPhone. SYNC+ has to allow third-party APKs; a debug build is debug-signed.
+The app is installed on the head unit, not on the iPhone. SYNC+ must allow third-party APKs; a debug
+build is debug-signed.
 
 ## Signing
 
@@ -53,5 +81,9 @@ signature, it may not install normally on SYNC+.
 
 ## License
 
-xcertplay is GPL-3.0; the DiPlay UI comes from DiAuto (AGPL-3.0). If you redistribute a modified
-build, keep `docs/THIRD_PARTY_NOTICES.md` and `docs/licenses/`.
+- [xcertplay](https://github.com/shilapi/xcertplay): GPL-3.0.
+- [DiPlay](https://github.com/shihabal3amri/DiPlay): upstream of this project.
+- [DiAuto](https://github.com/shihabal3amri/DiAuto): UI interaction, AGPL-3.0.
+
+Keep the notices in `docs/THIRD_PARTY_NOTICES.md` and `docs/licenses/` when redistributing a
+modified build.
