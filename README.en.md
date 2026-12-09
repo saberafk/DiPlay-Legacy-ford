@@ -110,7 +110,7 @@ The APK is written to `mobile/build/outputs/apk/debug/`.
 | --- | --- |
 | Application id | `com.shihab.diplay` |
 | minSdk | 17 (Android 4.2) |
-| Version | 0.4.10 (versionCode 168) |
+| Version | 0.4.11 (versionCode 169) |
 
 ## Install
 
