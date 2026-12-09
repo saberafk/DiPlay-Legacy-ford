@@ -87,7 +87,7 @@ python3 scripts/prepare-libopus.py
 | --- | --- |
 | 应用 ID | `com.shihab.diplay` |
 | minSdk | 17（Android 4.2） |
-| 版本 | 0.4.10（versionCode 168） |
+| 版本 | 0.4.11（versionCode 169） |
 
 ## 安装
 
