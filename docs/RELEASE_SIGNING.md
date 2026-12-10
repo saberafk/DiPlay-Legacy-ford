@@ -1,10 +1,18 @@
-﻿# Release signing compatibility / 正式包签名兼容性
+# Release signing compatibility / 正式包签名兼容性
 
 ## Baseline / 基准证书
 
-The v0.2.21 public APK uses the original DiPlay Private Beta signing certificate:
+This fork ships from the CarMoreNext signing identity. `mobile/build.gradle.kts` accepts three
+fingerprints and refuses anything else:
 
-`bca015c0cb43469fee55539b4054ff862671e7b41e6612eee0cb8566d327b7ae`
+| SHA-256 | 身份 | 用途 |
+| --- | --- | --- |
+| `a01a3f229729b33b3de5eca549b72ffa7ae233b057d18509a0397fff50c30a7a` | `diplay-release`（CN=DiPlay Release，RSA 3072） | 当前发布身份，本仓默认用它 |
+| `509e03e376b676b25adc41c3dbda6dfa5d0ff12dba1c8c0ca32ad110eea78667` | `carlife.keystore`（Baidu Carlife，RSA 1024） | 旧身份，SYNC+ 测试机上已装的就是它 |
+| `bca015c0cb43469fee55539b4054ff862671e7b41e6612eee0cb8566d327b7ae` | upstream DiPlay v0.2.21 | 上游包仍可通过校验 |
+
+密钥与口令不入库：`release-signing.jks`、`.private/keys/` 都被 `.gitignore` 忽略。换签名身份后
+同一台车无法覆盖安装（API 27 没有 v3 lineage 轮换），只能先卸载再装。
 
 v0.2.30 and v0.2.31 were signed with a different Android Debug certificate. As a result, Android reports `INSTALL_FAILED_UPDATE_INCOMPATIBLE` when attempting to update installations signed with the v0.2.21 certificate.
 

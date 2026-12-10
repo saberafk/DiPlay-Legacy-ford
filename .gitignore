@@ -54,3 +54,6 @@ release-signing.properties
 # Root-level release checksum sidecars (permanent records belong in checksums/)
 /*.apk.sha256
 
+
+# auth-assets/offline-mfi/certificate.p7b is tracked on purpose: the MFi certificate chain is
+# public. The matching identity.pk8 is a private key and stays local (never force-add it).
