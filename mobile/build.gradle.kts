@@ -6,13 +6,6 @@ import java.util.Properties
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
-import org.gradle.api.DefaultTask
-import org.gradle.api.provider.Property
-import org.gradle.api.file.RegularFileProperty
-import org.gradle.api.tasks.Input
-import org.gradle.api.tasks.InputFile
-import org.gradle.api.tasks.Optional
-import org.gradle.api.tasks.TaskAction
 
 plugins {
     alias(libs.plugins.android.application)
@@ -97,6 +90,19 @@ android {
             signingConfig = signingConfigs.getByName("release")
         }
     }
+    // 32-bit field package: gradlew :mobile:assembleRelease -Pabi=armeabi-v7a -x lintVitalRelease ...
+    // Without the property the build stays universal, the way upstream ships it.
+    providers.gradleProperty("abi").orNull?.also { requested ->
+        val abis = requested.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include(*abis.toTypedArray())
+                isUniversalApk = false
+            }
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
@@ -133,19 +139,35 @@ dependencies {
     authenticationProbeRuntime("org.jetbrains.kotlin:kotlin-stdlib:${libs.versions.kotlin.get()}")
 }
 
-abstract class VerifyDiPlaySigningTask : DefaultTask() {
-    @get:org.gradle.api.tasks.Internal abstract val keyStoreFile: RegularFileProperty
-    @get:Input abstract val keyStorePassword: Property<String>
-    @get:Input abstract val keyAlias: Property<String>
-    @get:Input abstract val keyPassword: Property<String>
-
-    @TaskAction fun verify() {
-        val keyFile = keyStoreFile.orNull?.asFile
-        check(keyFile?.isFile == true && keyStorePassword.get().isNotBlank() &&
-            keyAlias.get().isNotBlank() && keyPassword.get().isNotBlank()) {
-            "Release requires the original DiPlay signing keystore and explicit ANDROID_KEY* variables. Debug signing is forbidden."
+// Signing identities this fork is allowed to ship (docs/RELEASE_SIGNING.md):
+//   a01a3f22 - CarMoreNext current release key (CN=DiPlay Release), what this fork now uses
+//   509e03e3 - Baidu Carlife legacy key the SYNC+ test unit already has installed
+//   bca015c0 - upstream DiPlay v0.2.21 key, kept so an upstream build still verifies
+//
+// A plain task, not a typed one: a task class declared in a build script is an inner class of the
+// script and Gradle refuses to instantiate it. The values are read inside doLast so the configuration
+// cache has no Gradle object to serialise.
+val releaseStoreFile = android.signingConfigs.getByName("release").storeFile
+val verifyReleaseSigningIdentity by tasks.registering {
+    group = "verification"
+    description = "Validate the release certificate before any release APK is signed."
+    doLast {
+        val allowed = setOf(
+            "a01a3f229729b33b3de5eca549b72ffa7ae233b057d18509a0397fff50c30a7a",
+            "509e03e376b676b25adc41c3dbda6dfa5d0ff12dba1c8c0ca32ad110eea78667",
+            "bca015c0cb43469fee55539b4054ff862671e7b41e6612eee0cb8566d327b7ae",
+        )
+        val keyFile = releaseStoreFile
+        val storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD").orEmpty()
+        val alias = System.getenv("ANDROID_KEY_ALIAS").orEmpty()
+        val keyPassword = System.getenv("ANDROID_KEY_PASSWORD").orEmpty()
+        check(
+            keyFile?.isFile == true && storePassword.isNotBlank() &&
+                alias.isNotBlank() && keyPassword.isNotBlank()
+        ) {
+            "Release requires the release signing keystore and explicit ANDROID_KEY* variables. Debug signing is forbidden."
         }
-        val secret = keyStorePassword.get().toCharArray()
+        val secret = storePassword.toCharArray()
         val store = KeyStore.getInstance(KeyStore.getDefaultType())
         try {
             keyFile!!.inputStream().use { store.load(it, secret) }
@@ -154,25 +176,19 @@ abstract class VerifyDiPlaySigningTask : DefaultTask() {
         } finally {
             secret.fill(0.toChar())
         }
-        val alias = keyAlias.get()
         check(store.isKeyEntry(alias)) { "Release signing alias is not a private key entry" }
-        val privateKey = runCatching { store.getKey(alias, keyPassword.get().toCharArray()) }.getOrNull()
-        check(privateKey is java.security.PrivateKey) { "Release signing private key cannot be unlocked with ANDROID_KEY_PASSWORD" }
+        val privateKey = runCatching { store.getKey(alias, keyPassword.toCharArray()) }.getOrNull()
+        check(privateKey is java.security.PrivateKey) {
+            "Release signing private key cannot be unlocked with ANDROID_KEY_PASSWORD"
+        }
         val cert = store.getCertificate(alias) ?: throw GradleException("Release signing certificate not found")
         val fingerprint = MessageDigest.getInstance("SHA-256")
             .digest(cert.encoded).joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        check(fingerprint.equals("bca015c0cb43469fee55539b4054ff862671e7b41e6612eee0cb8566d327b7ae", true)) {
-            "Release certificate differs from v0.2.21; refusing to create an update-incompatible APK."
+        check(fingerprint.lowercase() in allowed) {
+            "Release certificate " + fingerprint + " is none of the identities this fork ships " +
+                allowed.joinToString() + "; refusing to sign."
         }
     }
-}
-val verifyReleaseSigningIdentity by tasks.registering(VerifyDiPlaySigningTask::class) {
-    group = "verification"
-    description = "Validate the original DiPlay release certificate before any release APK is signed."
-    keyStoreFile.set(layout.file(providers.provider { android.signingConfigs.getByName("release").storeFile!! }))
-    keyStorePassword.set(providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orElse(""))
-    keyAlias.set(providers.environmentVariable("ANDROID_KEY_ALIAS").orElse(""))
-    keyPassword.set(providers.environmentVariable("ANDROID_KEY_PASSWORD").orElse(""))
 }
 tasks.matching { it.name == "validateSigningRelease" }.configureEach {
     dependsOn(verifyReleaseSigningIdentity)
