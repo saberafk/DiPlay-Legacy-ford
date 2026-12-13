@@ -63,6 +63,8 @@ internal object FordHudGateway {
 
     private class Client(val socket: Socket, val output: OutputStream) {
         @Volatile var authenticated = false
+        /** 109 already sent for the current "no route" stretch; reset as soon as guidance returns. */
+        @Volatile var routeFinishedAnnounced = false
         @Volatile var appLabel = ""
         var loggedInbound = 0
         var loggedOutbound = 0
@@ -374,6 +376,11 @@ internal object FordHudGateway {
         }
         pushCurrent(client, force = true)
         pushRemain(client)
+        // An instrument that authenticates while nothing is being guided would otherwise keep the
+        // picture it had before (on SYNC+ that is the "calculating route" card) because every push
+        // below returns early on empty guidance. Tell it the route is not running so it falls back
+        // to its own default screen.
+        pushRouteFinishedIfIdle(client)
     }
 
     private fun pushCurrent(client: Client, force: Boolean) {
@@ -393,6 +400,28 @@ internal object FordHudGateway {
         send(client, MSG_REMAIN, envelope(MSG_REMAIN, JSONObject(body)))
     }
 
+    /**
+     * "Nothing is being guided right now", said once per client and per idle stretch.
+     *
+     * The instrument keeps whatever it last drew until something replaces it, so silence after a
+     * CarPlay disconnect leaves the route card up (the field report: stuck on 路线计算中 while the
+     * phone is not even connected). 109 is what makes it drop the card and show its own default
+     * screen - the compass on SYNC+.
+     */
+    private fun pushRouteFinishedIfIdle(client: Client) {
+        val hasGuidance = synchronized(lock) { provider }?.invoke() != null
+        if (RouteFinishNotice.shouldReset(hasGuidance)) {
+            client.routeFinishedAnnounced = false
+            return
+        }
+        if (!RouteFinishNotice.shouldSend(hasGuidance, client.routeFinishedAnnounced)) return
+        client.routeFinishedAnnounced = true
+        lastManeuver = ""
+        lastRemain = ""
+        send(client, MSG_ROUTE_FINISHED, envelope(MSG_ROUTE_FINISHED, JSONObject()))
+        Log.i(TAG, "no route to push; told the instrument the route is not running")
+    }
+
     private fun startPushing() {
         val generation = synchronized(lock) {
             pushGeneration += 1
@@ -406,7 +435,24 @@ internal object FordHudGateway {
                     if (!running || generation != pushGeneration) return@thread
                     provider
                 }
-                val guidance = providerNow?.invoke() ?: return@thread
+                val guidance = providerNow?.invoke()
+                if (guidance == null) {
+                    // Keep the thread alive: the phone can start guiding again without the
+                    // instrument having to reconnect, and an idle stretch is what 109 is for.
+                    for (client in snapshotClients().filter { it.authenticated }) {
+                        pushRouteFinishedIfIdle(client)
+                    }
+                    tick += 1
+                    try {
+                        Thread.sleep(PUSH_INTERVAL_MILLIS)
+                    } catch (_: InterruptedException) {
+                        return@thread
+                    }
+                    continue
+                }
+                for (client in snapshotClients().filter { it.authenticated }) {
+                    client.routeFinishedAnnounced = false
+                }
                 val body = bodyOf(guidance)
                 val authenticated = snapshotClients().filter { it.authenticated }
                 if (authenticated.isNotEmpty() && body != lastManeuver) {

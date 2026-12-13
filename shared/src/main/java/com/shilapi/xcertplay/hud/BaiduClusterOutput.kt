@@ -48,8 +48,13 @@ object BaiduClusterOutput {
     private var probeReported = false
     private val loggedActions = ConcurrentHashMap.newKeySet<String>()
 
+    /** Session end must close the card even if this process never opened it. */
+    @Volatile private var forceCloseOnClear = false
     private val glanceListener: (CarPlayGlance.Snapshot) -> Unit = { snapshot -> worker.submit { publish(snapshot) } }
-    private val worker = NavigationOutputWorker("diplay-ford-cluster") { closeNavigation() }
+    private val worker = NavigationOutputWorker("diplay-ford-cluster") {
+        closeNavigation(force = forceCloseOnClear)
+        forceCloseOnClear = false
+    }
     private val closeAfterHold = Runnable { worker.submit { closeNavigation() } }
     private val closeAfterNoManeuver = Runnable { worker.submit { closeIfStillNoManeuver() } }
 
@@ -105,6 +110,7 @@ object BaiduClusterOutput {
 
     /** CarPlay session ended: drop queued work and close the card, as the phone's session owns it. */
     fun endSession() {
+        forceCloseOnClear = true
         worker.clear()
     }
 
@@ -231,9 +237,12 @@ object BaiduClusterOutput {
         Log.i(TAG, "navigation card opened")
     }
 
-    private fun closeNavigation() {
+    private fun closeNavigation(force: Boolean = false) {
         synchronized(lock) {
-            if (!navigationOpen) return
+            // Without force this does nothing unless this process opened the card. The instrument
+            // can open it on its own (it dials the gateway itself), so a session end must not depend
+            // on our own flag: otherwise the card survives the disconnect, stuck on 路线计算中.
+            if (!navigationOpen && !force) return
             navigationOpen = false
             lastInstruction = null
             lastRemainingMeters = -1
