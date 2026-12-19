@@ -6,17 +6,30 @@ A branch forked from [chery-coder/DiPlay-Legacy-Android](https://github.com/cher
 and [shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay), fixing and validating compatibility
 for Ford SYNC+ 1.0 head units.
 
+Upstream baseline: `a6b57a17` (v0.4.19). Upstream rewrote its history, so this branch takes their current
+`main` and replays our commits on top of it (first frame, cluster output, configurable and learned ports,
+the kernel port table, decoder prewarm and warm pool, and the 109 that clears a stale route card).
+
 ## Features
 
 Inherited from upstream:
 
 - **CarPlay receiver**: wired USB and wireless (Wi-Fi Direct, the car's own hotspot, or the same LAN),
   with local MFi authentication. No jailbreak, dongle or external authentication server required.
-- **Android interconnects**: Android Auto, ICCOA CarLink and Huawei HiCar receivers.
+- **Android interconnects**: Baidu CarLife+, Android Auto, ICCOA CarLink and Huawei HiCar receivers.
 - **Head-unit integration**: BYD DiLink cluster and HUD output for navigation and media; Ford SYNC+ cluster
   turn guidance (broadcasts plus a localhost gateway, see below).
 - **Legacy support**: Android 4.2 (API 17) and above, including armeabi-v7a and x86 32-bit platforms.
-- **UI**: follows the system language; Simplified and Traditional Chinese, English, Russian, Spanish and others.
+- **UI and audio**: follows the system language (Simplified and Traditional Chinese, English, Russian,
+  Spanish and others); four independent volume sliders (0-150% in 5% steps, applied live), PCM gain
+  ramping, an adjustable navigation duck ratio (20% by default) and a 48 kHz / 44.1 kHz media sample-rate
+  choice (v0.4.11-0.4.18).
+- **Display**: custom CarPlay safe-area pixel margins (2 px steps, 0-400 px); the theme can follow
+  Amap Auto's day/night mode (v0.4.11-0.4.17).
+- **Hotspot and Bluetooth**: hotspot without ADB on non-BYD Android 7.0-16 units; CSR8510 no longer blocks
+  SSP pairing; shorter external Bluetooth SDP / pairing / HCI timeouts (v0.4.14-0.4.17).
+- **Legacy units**: no more 4 KiB-page arm64 native crash, fewer concurrent class loads on Dalvik cold
+  start, plus the touch-offset and rotary-knob fixes (v0.4.12-0.4.18).
 
 The fixes added by this branch are described below.
 
@@ -41,6 +54,16 @@ Implementation: `shared/src/main/java/com/shilapi/xcertplay/media/FirstFrameWatc
 Unit tests: `FirstFrameWatchdogTest`, one case per situation above. Baseline write-up:
 [docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md).
 
+Three more pieces keep the 4 s create out of the first-frame path:
+
+- **Prewarm**: the main-screen decoder starts creating as soon as the session renderer exists (create
+  only, no configure), so the 4 s overlaps the handshake; a codec no config ever claims is released
+  after two minutes instead of holding a VPU instance.
+- **Warm pool**: a decoder that actually rendered is parked for two minutes when its worker exits and
+  the next session with the same mime and size adopts it (setOutputSurface + flush + re-submit CSD).
+- **Cooldown**: three failed configures put the decoder into a 12 s cooldown that only drops the chain
+  and asks for a keyframe, instead of paying 4 s again for every arriving frame.
+
 ## Ford cluster output
 
 The SYNC+ instrument does not read CarPlay. It accepts two exits only: broadcasts carrying Baidu's
@@ -56,6 +79,8 @@ and its alternates that the factory instrument process dials by itself. One swit
 - Baidu Maps usually holds 9293 first, so the gateway retries every 5 s; with no port bound the
   channel stays off and logs `no free navigation port`
 - Unmapped Apple maneuver types are counted in `diplay_cluster_diag/unknown_types` for later mapping
+- After a disconnect the gateway sends 109 (route finished) so the instrument returns to its compass
+  screen instead of staying on "calculating route"; once per client per idle stretch
 
 Details: [docs/FORD-CLUSTER-OUTPUT.md](docs/FORD-CLUSTER-OUTPUT.md).
 
@@ -86,7 +111,7 @@ The APK is written to `mobile/build/outputs/apk/debug/`.
 | --- | --- |
 | Application id | `com.shihab.diplay` |
 | minSdk | 17 (Android 4.2) |
-| Version | 0.4.10 (versionCode 168) |
+| Version | 0.4.19 (versionCode 177) |
 
 ## Install
 

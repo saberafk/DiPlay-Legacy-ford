@@ -5,15 +5,21 @@
 基于 [chery-coder/DiPlay-Legacy-Android](https://github.com/chery-coder/DiPlay-Legacy-Android) 与
 [shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay) 的分支，针对福特 SYNC+ 1.0 车机做兼容性修复与验证。
 
+上游基线：`a6b57a17`（v0.4.19）。上游改写过历史，本分支是把它最新的 `main` 取下来，再把这边的提交
+重放上去（首帧链路、仪表投射、端口可配置 / 学习 / 读内核表、解码器预热与暖池、断开时给仪表补 109）。
+
 ## 功能
 
 继承自上游的能力：
 
 - **CarPlay 接收端**：有线 USB 与无线连接（Wi-Fi Direct、车机热点、同一局域网），本地完成 MFi 认证，无需越狱、加密狗或外部认证服务器。
-- **Android 互联**：Android Auto、ICCOA CarLink、华为 HiCar 接收模块。
+- **Android 互联**：百度 CarLife+、Android Auto、ICCOA CarLink、华为 HiCar 接收模块。
 - **车机集成**：比亚迪 DiLink 仪表与 HUD 导航/媒体信息输出；福特 SYNC+ 仪表转向投射（广播 + 本地 TCP 网关，见下）。
 - **老车机兼容**：支持 Android 4.2（API 17）及以上，覆盖 armeabi-v7a、x86 等 32 位平台。
-- **界面**：跟随系统语言，支持简体、繁体中文与英文、俄文、西班牙文等。
+- **界面与音频**：跟随系统语言（简体、繁体中文、英文、俄文、西班牙文等）；四路独立音量（媒体 / 导航 / 通话 / Siri，0–150%，5% 步进，实时生效）、PCM 增益淡入淡出、导航压低音量可调（默认 20%）、媒体采样率可选 48 kHz / 44.1 kHz（v0.4.11–0.4.18）。
+- **显示**：自定义 CarPlay 安全区像素边距（2 px 步进，0–400 px）；主题可跟随高德地图车机版昼夜模式（v0.4.11–0.4.17）。
+- **热点与蓝牙**：非比亚迪 Android 7.0–16 车机免 ADB 自动开热点；CSR8510 不再屏蔽 SSP 配对；外置蓝牙 SDP / 配对 / HCI 超时缩短（v0.4.14–0.4.17）。
+- **老车机**：4 KiB 页 arm64 原生库不再闪退；Dalvik 冷启动减少并发加载；触控偏移、旋钮误判黑框已修（v0.4.12–0.4.18）。
 
 本分支新增的修复见下一节。
 
@@ -28,8 +34,14 @@
 - **重复配置**：新会话重发内容相同的 SPS/PPS 时，重新计时 8 秒窗口，不再出现整场会话不设超时的情况。
 - **画面刷新**：`RefreshPicture` 不再要求解码器存在。
 
-实现位于 `shared/src/main/java/com/shilapi/xcertplay/media/FirstFrameWatchdog.kt`，
-单元测试 `FirstFrameWatchdogTest` 覆盖上述每种情形，基线说明见
+另外三件事解决"4 秒建码挡在首帧前面"：
+
+- **预热**：会话渲染器建好后就让主屏解码器开始 create（只 create，不 configure），4 秒与握手重叠；两分钟等不到 config 就释放，不占着 VPU。
+- **暖池**：真正渲染过画面的解码器在线程退出时停 2 分钟，下一次同规格连接直接接管（setOutputSurface + flush + 重喂 CSD，零建码）。
+- **冷却**：configure 连续失败 3 次进 12 秒冷却，期间只丢链 + 催关键帧，不再每帧重试 4 秒。
+
+实现位于 `shared/src/main/java/com/shilapi/xcertplay/media/FirstFrameWatchdog.kt`、`VideoDecoder.kt`、`VideoDecoderWarmPool.kt`，
+单元测试 `FirstFrameWatchdogTest` 覆盖每种情形，基线说明见
 [docs/FIRST-FRAME-BASELINE.md](docs/FIRST-FRAME-BASELINE.md)。
 
 ## 福特仪表投射
@@ -43,6 +55,7 @@ SYNC+ 的仪表不读 CarPlay，只认两条出口：向预装仪表应用发百
 - 绑定前先读 `/proc/net/tcp`：别人（比如百度地图）占着的口直接跳过并在 `describe()` 的 `heldBy=` 里写明包名；主口 9293 单独列出
 - 地图应用常先占 9293，网关每 5 秒重试补绑；一个端口都绑不上就整条不通，日志是 `no free navigation port`
 - 没映射过的苹果转向类型记进 `diplay_cluster_diag/unknown_types`，供后续补表
+- 断开连接后给仪表补发一条 109（路线结束），仪表回到默认指南针界面，不再停在「路线计算中」；每条连接每段空闲只发一次
 
 细节见 [docs/FORD-CLUSTER-OUTPUT.md](docs/FORD-CLUSTER-OUTPUT.md)。
 
@@ -73,7 +86,7 @@ python3 scripts/prepare-libopus.py
 | --- | --- |
 | 应用 ID | `com.shihab.diplay` |
 | minSdk | 17（Android 4.2） |
-| 版本 | 0.4.10（versionCode 168） |
+| 版本 | 0.4.19（versionCode 177） |
 
 ## 安装
 
