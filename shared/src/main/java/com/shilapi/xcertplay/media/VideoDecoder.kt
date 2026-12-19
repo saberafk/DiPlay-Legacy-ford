@@ -74,6 +74,25 @@ internal class VideoDecoder(
     private var keyframeWaitStartedNs = 0L
     private var lastOutputRenderedNs = 0L
     private var surfaceAttachedAtNs = 0L
+    // First-frame watchdog: keeps the lossless keyframe rescue independent of the frame flow, the
+    // keyframe-wait gate and the rebuild budget (see FirstFrameWatchdog). watchdogResetting marks the
+    // rebuild a hard reset performs, so that rebuild does not clear the budget it must consume.
+    private val firstFrameWatchdog = FirstFrameWatchdog(
+        timeoutNanos = FIRST_FRAME_TIMEOUT_MS * 1_000_000L,
+        hardResetLimit = FIRST_FRAME_HARD_RESET_MAX,
+    )
+    private var watchdogResetting = false
+    // [prewarm] A decoder created before its first config: the ~4 s hardware create then overlaps the
+    // session handshake instead of delaying the first frame. Worker-confined.
+    private var prewarmedCodec: PrewarmedVideoDecoder? = null
+    // [configure-cooldown] One configure costs about 4 s here. Retrying it for every arriving frame
+    // turns one bad decoder into a permanent black screen, so consecutive failures park the rebuild
+    // behind a cooldown that only asks for a keyframe.
+    private var configureFailures = 0
+    private var configureCoolingUntilNanos = 0L
+    private var configureCoolingLogged = false
+    /** The mime the live decoder was configured with, needed to park it into the warm pool. */
+    private var configuredMime: String? = null
     // The main screen keeps the historical log format; other screens are labelled.
     private val stats = VideoStats(
         statsLabel ?: if (streamType == MAIN_SCREEN_TYPE) "" else " stream=$streamType",
@@ -87,6 +106,11 @@ internal class VideoDecoder(
 
     fun configure(codec: VideoCodec, codecData: ByteArray) {
         queue.offer(VideoJob.Config(codec, codecData))
+    }
+
+    /** Ask the worker to create [codec]'s decoder now, before any config has arrived. */
+    fun prewarm(codec: VideoCodec) {
+        queue.offer(VideoJob.Prewarm(codec))
     }
 
     fun submit(nalus: ByteArray, senderNanos: Long = 0L, arrivalNanos: Long = 0L) {
@@ -164,6 +188,7 @@ internal class VideoDecoder(
                 try {
                     when (job) {
                         is VideoJob.Config -> configureDecoder(job)
+                        is VideoJob.Prewarm -> prewarmDecoder(job.codec)
                         is VideoJob.Frame -> {
                             if (System.nanoTime() - job.receivedNs > MAX_FRAME_AGE_NS) {
                                 // Issue #351: when frames are still rendering, the
@@ -231,7 +256,10 @@ internal class VideoDecoder(
                         null -> Unit
                     }
                     decoder?.let(::drainOutput)
+                    // A prewarm with no config behind it must not hold a VPU instance for ever.
+                    expireStalePrewarm(System.nanoTime())
                     stats.logIfDue()?.let(report)
+                    maybeFirstFrameWatchdog()
                     // Issue #315: while suspended for reverse, received frames
                     // are intentionally dropped and 0 are rendered; neither the
                     // degenerate recovery nor the keyframe loop may fire.
@@ -256,7 +284,9 @@ internal class VideoDecoder(
         } catch (_: InterruptedException) {
             // Worker shut down.
         } finally {
-            releaseDecoder()
+            // The thread only exits when the stream is over, so a codec that rendered is worth keeping
+            // for the next session (see VideoDecoderWarmPool).
+            releaseDecoder(park = true)
             // The codec is gone, so nothing renders to any surface or to the parking consumer any more.
             parking?.close()
             parking = null
@@ -276,10 +306,35 @@ internal class VideoDecoder(
                 duplicateConfigLogged = true
                 Log.i(TAG, "video decoder config unchanged; keeping existing decoder")
             }
+            // A byte-identical SPS/PPS re-sent by a new session short-circuits here, which would leave
+            // the watchdog disarmed for the whole session (its dead spot). A re-sent config is a fresh
+            // session: clear the spent budget and re-arm without tearing down the running decoder.
+            firstFrameWatchdog.onSessionStart()
+            firstFrameWatchdog.onDecoderReady(System.nanoTime())
             return
         }
         lastConfig = config
         duplicateConfigLogged = false
+        // [configure-cooldown] A configure here costs about 4 s. Retrying it per arriving frame turns
+        // one bad decoder into a continuous black screen; wait out the cooldown, drop the chain and
+        // only ask for a keyframe.
+        val coolingNow = System.nanoTime()
+        if (coolingNow < configureCoolingUntilNanos) {
+            if (!configureCoolingLogged) {
+                configureCoolingLogged = true
+                report(
+                    "decoder configure cooling down for another " +
+                        ((configureCoolingUntilNanos - coolingNow) / 1_000_000) + " ms after " +
+                        configureFailures + " failures; waiting for a keyframe instead of rebuilding",
+                )
+            }
+            queue.discardFrames()
+            referenceChain.reset()
+            // The rebuild did not happen, so the watchdog must not count it as spent.
+            watchdogResetting = false
+            requestKeyFrameIfDue()
+            return
+        }
         releaseDecoder()
         referenceChain.reset()
         val surface = outputSurface ?: return
@@ -302,16 +357,10 @@ internal class VideoDecoder(
         val codecData = config.codecData
         val mime = if (codec == VideoCodec.H265) MediaFormat.MIMETYPE_VIDEO_HEVC
         else MediaFormat.MIMETYPE_VIDEO_AVC
-        val csd = if (codec == VideoCodec.H265) {
-            MediaCodecSupport.hevcCodecSpecificData(codecData).takeIf { it.isNotEmpty() }
-                ?.let { listOf(it) } ?: emptyList()
-        } else {
-            val (sps, pps) = MediaCodecSupport.avcParameterSets(codecData)
-            listOfNotNull(
-                sps.takeIf { it.isNotEmpty() }?.let { START_CODE + it },
-                pps.takeIf { it.isNotEmpty() }?.let { START_CODE + it },
-            )
-        }
+        val csd = buildCsd(codec, codecData)
+        // [warm-pool] A decoder parked by the previous session with this mime and size is adopted
+        // instead of created: setOutputSurface + flush + re-submit CSD, no configure at all.
+        adoptPooledDecoder(mime, csd, surface)?.let { return }
         // Some vendor decoders (e.g. MediaTek c2.mtk.avc.decoder) reject the tuned
         // parameters with BAD_VALUE. Fall back to a minimal format, then to software.
         // Issue #326: AutoChips AC83xx chipsets (OMX.atc.video.decoder.avc) deadlock/hang on dynamic CarPlay AVC streams;
@@ -347,16 +396,34 @@ internal class VideoDecoder(
                 Log.w(TAG, "default hardware decoder for $mime needs native port sizing on this device (api=${realSdkInt()}); trying hardware without forced input size first")
         }
         var next: MediaCodec? = null
+        var prewarmedPending = prewarmedCodec
+        prewarmedCodec = null
         for (attempt in attempts) {
-            next = tryConfigure(mime, csd, surface, attempt)
+            val usePrewarmed = if (attempt.codecName == null) prewarmedPending else null
+            if (usePrewarmed != null) prewarmedPending = null
+            next = tryConfigure(mime, csd, surface, attempt, usePrewarmed)
             if (next != null) break
         }
+        // A prewarm this config did not use would leak one VPU instance.
+        prewarmedPending?.let { runCatching { it.codec.release() } }
         if (next == null) {
             report("decoder configuration failed mime=$mime size=${width}x$height")
+            noteConfigureFailure()
+        } else {
+            noteConfigureSuccess()
+            configuredMime = mime
         }
         decoder = next
         renderedFrameLogged = false
         submittedFrameLogged = false
+        // Arm only when a decoder is actually live; a failed configuration has nothing to watch and a
+        // rebuild would repeat the same failure. A fresh decoder clears the budget unless this is the
+        // rebuild of a hard reset, which is meant to consume it.
+        if (next != null) {
+            if (!watchdogResetting) firstFrameWatchdog.onSessionStart()
+            watchdogResetting = false
+            firstFrameWatchdog.onDecoderReady(System.nanoTime())
+        }
         if (next != null) {
             val decoderName = safeDecoderName(next)
             report("decoder=$decoderName mime=$mime size=${width}x$height")
@@ -389,11 +456,20 @@ internal class VideoDecoder(
         csd: List<ByteArray>,
         surface: Surface,
         attempt: VideoDecoderAttempt,
+        /** [prewarm] Decoder created by [prewarmDecoder], reused instead of creating another. */
+        prewarmed: PrewarmedVideoDecoder? = null,
     ): MediaCodec? {
         var candidate: MediaCodec? = null
         return try {
             val format = buildFormat(mime, csd, attempt.tuned)
-            val codec = attempt.codecName?.let { MediaCodec.createByCodecName(it) } ?: createDecoder(mime)
+            val codec = attempt.codecName?.let { MediaCodec.createByCodecName(it) }
+                ?: (prewarmed?.codec ?: createDecoder(mime))
+            if (prewarmed != null && attempt.codecName == null) {
+                report(
+                    "decoder prewarm reuse name=" + prewarmed.codecName + " ageMs=" +
+                        (System.nanoTime() - prewarmed.createdAtNanos) / 1_000_000,
+                )
+            }
             candidate = codec
             if (attempt.tuned && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
                 codec.codecInfo.getCapabilitiesForType(mime).isFeatureSupported("low-latency")) {
@@ -719,6 +795,181 @@ internal class VideoDecoder(
         requestKeyFrameIfDue(force = true)
     }
 
+    /** First-frame watchdog: a stream whose deadline passes is rescued first and rebuilt at most a few times. */
+    private fun maybeFirstFrameWatchdog() {
+        if (firstFrameWatchdog.shouldHardReset(
+                nowNanos = System.nanoTime(),
+                decoderReady = decoder != null,
+                surfaceVisible = outputSurface != null,
+                framesArriving = submittedFrameLogged,
+            )
+        ) {
+            hardResetFirstFrame()
+        }
+    }
+
+    private fun hardResetFirstFrame() {
+        val attempt = firstFrameWatchdog.hardResetCount() + 1
+        Log.w(
+            TAG,
+            "Video first-frame watchdog: no frame in " + FIRST_FRAME_TIMEOUT_MS + "ms; " +
+                "hard-resetting decoder (attempt " + attempt + "/" + FIRST_FRAME_HARD_RESET_MAX + ")",
+        )
+        watchdogResetting = true
+        // recover() releases the codec, drops the chain and forces a keyframe; feed() rebuilds on the
+        // next acceptable frame, so there is no second rebuild path here.
+        recover(
+            "no first frame within " + FIRST_FRAME_TIMEOUT_MS + "ms",
+            allowRebuild = true,
+            forceRebuild = true,
+        )
+        firstFrameWatchdog.onHardReset(System.nanoTime())
+    }
+
+    /**
+     * [prewarm] Create the decoder for [codec] now, without a config: only createDecoder runs here, so
+     * the ~4 s hardware create overlaps the session handshake instead of delaying the first frame. The
+     * codec is configured later, when the SPS/PPS arrives, by [configureDecoder].
+     */
+    private fun prewarmDecoder(codec: VideoCodec) {
+        val mime = if (codec == VideoCodec.H265) MediaFormat.MIMETYPE_VIDEO_HEVC
+        else MediaFormat.MIMETYPE_VIDEO_AVC
+        if (decoder != null || lastConfig != null) return
+        // The pool already holds one for this stream; configure adopts that and a second create would
+        // only take another VPU instance.
+        if (VideoDecoderWarmPool.has(mime, width, height)) {
+            report("Video: decoder prewarm skipped, the pool already holds one for " + mime)
+            return
+        }
+        prewarmedCodec?.let { existing ->
+            if (existing.mime == mime) return
+            prewarmedCodec = null
+            runCatching { existing.codec.release() }
+        }
+        val startedNs = System.nanoTime()
+        try {
+            val created = createDecoder(mime)
+            val name = safeDecoderName(created)
+            val createMs = (System.nanoTime() - startedNs) / 1_000_000
+            if (running && lastConfig == null) {
+                prewarmedCodec = PrewarmedVideoDecoder(created, mime, name, createMs, System.nanoTime())
+                report("Video: decoder prewarm name=" + name + " mime=" + mime + " createMs=" + createMs)
+                return
+            }
+            runCatching { created.release() }
+        } catch (error: Exception) {
+            report("Video: decoder prewarm unavailable mime=" + mime + " error=" + error.javaClass.simpleName)
+        }
+    }
+
+    /** A prewarm nobody configured must not hold a VPU instance for the life of the session. */
+    private fun expireStalePrewarm(nowNanos: Long) {
+        val pending = prewarmedCodec ?: return
+        if (nowNanos - pending.createdAtNanos < PREWARM_TTL_NANOS) return
+        prewarmedCodec = null
+        runCatching { pending.codec.release() }
+        report(
+            "Video: decoder prewarm expired after " + (nowNanos - pending.createdAtNanos) / 1_000_000 +
+                "ms name=" + pending.codecName + "; no config arrived",
+        )
+    }
+
+    /**
+     * [warm-pool] Adopt a decoder the previous session parked. Adoption is setOutputSurface + flush +
+     * re-submit CSD: no create, no configure, so a reconnect does not pay the hardware create again.
+     * Returns the adopted codec, or null to fall through to a normal configure.
+     */
+    private fun adoptPooledDecoder(mime: String, csd: List<ByteArray>, surface: Surface): MediaCodec? {
+        val pooled = VideoDecoderWarmPool.take(mime, width, height) ?: return null
+        if (pooled.mime != mime || pooled.width != width || pooled.height != height) {
+            report("warm pool codec does not match " + pooled.mime + "; releasing it")
+            runCatching { pooled.codec.release() }
+            return null
+        }
+        val adoptedAt = System.nanoTime()
+        val adopted = runCatching {
+            pooled.codec.setOutputSurface(surface)
+            pooled.codec.flush()
+            resubmitCodecSpecificData(pooled.codec, csd)
+        }.isSuccess
+        if (!adopted) {
+            runCatching { pooled.codec.release() }
+            return null
+        }
+        report(
+            "decoder adopted from the warm pool in " + (System.nanoTime() - adoptedAt) / 1_000_000 +
+                "ms ageMs=" + pooled.ageMs + " " + mime + " " + width + "x" + height,
+        )
+        decoder = pooled.codec
+        configuredMime = mime
+        configureCoolingUntilNanos = 0L
+        noteConfigureSuccess()
+        renderedFrameLogged = false
+        submittedFrameLogged = false
+        if (!watchdogResetting) firstFrameWatchdog.onSessionStart()
+        watchdogResetting = false
+        firstFrameWatchdog.onDecoderReady(System.nanoTime())
+        return pooled.codec
+    }
+
+    private fun noteConfigureSuccess() {
+        configureFailures = 0
+        configureCoolingUntilNanos = 0L
+        configureCoolingLogged = false
+    }
+
+    /** Count a failed configure; past the limit the next attempts wait out a cooldown instead. */
+    private fun noteConfigureFailure() {
+        configureFailures++
+        if (configureFailures < CONFIGURE_FAILURE_LIMIT) return
+        configureCoolingUntilNanos = System.nanoTime() + CONFIGURE_COOLDOWN_MILLIS * 1_000_000
+        configureCoolingLogged = false
+        report(
+            "decoder configure failed " + configureFailures + " times; cooling down for " +
+                CONFIGURE_COOLDOWN_MILLIS + "ms before the next attempt",
+        )
+    }
+
+    private fun buildCsd(codec: VideoCodec, codecData: ByteArray): List<ByteArray> =
+        if (codec == VideoCodec.H265) {
+            MediaCodecSupport.hevcCodecSpecificData(codecData).takeIf { it.isNotEmpty() }
+                ?.let { listOf(it) } ?: emptyList()
+        } else {
+            val (sps, pps) = MediaCodecSupport.avcParameterSets(codecData)
+            listOfNotNull(
+                sps.takeIf { it.isNotEmpty() }?.let { START_CODE + it },
+                pps.takeIf { it.isNotEmpty() }?.let { START_CODE + it },
+            )
+        }
+
+    /** Feeding CSD back after a flush: the codec needs the parameter sets to decode the next IDR. */
+    private fun resubmitCodecSpecificData(codec: MediaCodec, csd: List<ByteArray>) {
+        if (csd.isEmpty()) return
+        for (data in csd) {
+            runCatching {
+                val index = codec.dequeueInputBuffer(INPUT_TIMEOUT_US)
+                if (index < 0) return@runCatching
+                val input = if (isRealSdkAtLeast(Build.VERSION_CODES.LOLLIPOP)) codec.getInputBuffer(index)
+                else codec.inputBuffers[index]
+                if (input == null) return@runCatching
+                input.clear()
+                if (data.size <= input.remaining()) {
+                    input.put(data)
+                    codec.queueInputBuffer(index, 0, data.size, 0L, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
+                }
+            }
+        }
+    }
+
+    /** [prewarm] A decoder created by [prewarmDecoder] and configured later by the arriving config. */
+    private data class PrewarmedVideoDecoder(
+        val codec: MediaCodec,
+        val mime: String,
+        val codecName: String,
+        val createMillis: Long,
+        val createdAtNanos: Long,
+    )
+
     private fun requestKeyFrameIfDue(force: Boolean = false) {
         val now = System.nanoTime()
         if (!force && lastKeyFrameRequestNs != 0L && now - lastKeyFrameRequestNs < 1_000_000_000L) return
@@ -770,6 +1021,8 @@ internal class VideoDecoder(
                     }
                     if (shown && !renderedFrameLogged) {
                         renderedFrameLogged = true
+                        noteConfigureSuccess()
+                        firstFrameWatchdog.onFirstFrameRendered()
                         report("first frame rendered")
                         Log.i(TAG, "video decoder rendered first frame bytes=${info.size}")
                     }
@@ -809,11 +1062,22 @@ internal class VideoDecoder(
     }
 
     @Synchronized
-    private fun releaseDecoder() {
+    private fun releaseDecoder(park: Boolean = false) {
         val codec = decoder
         decoder = null
         consecutiveInputWithoutOutput = 0
+        firstFrameWatchdog.onDecoderReleased()
+        val mime = configuredMime
+        configuredMime = null
         if (codec != null) {
+            val surface = outputSurface
+            // Only a decoder that actually rendered is worth keeping, and only while its surface is
+            // still alive: a wedged or surface-less codec parked here would poison the next session.
+            if (park && renderedFrameLogged && mime != null && (surface == null || surface.isValid())) {
+                VideoDecoderWarmPool.park(codec, mime, width, height)
+                report("decoder kept for the next session (" + VideoDecoderWarmPool.summary() + ")")
+                return
+            }
             try {
                 codec.stop()
             } catch (_: Exception) {
@@ -846,6 +1110,16 @@ internal class VideoDecoder(
         const val PAUSE_HELD_FRAMES = 3
         const val MAX_CONSECUTIVE_INPUT_WITHOUT_OUTPUT = 30
         const val MIN_OUTPUT_STALL_NS = 1_500_000_000L
+        // [prewarm] A decoder created before its config may wait this long for one; after that it is
+        // released rather than holding a VPU instance for the whole session.
+        const val PREWARM_TTL_MILLIS = 120_000L
+        val PREWARM_TTL_NANOS = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(PREWARM_TTL_MILLIS)
+        // [configure-cooldown] One configure costs about 4 s: retrying it per frame is worse than waiting.
+        const val CONFIGURE_FAILURE_LIMIT = 3
+        const val CONFIGURE_COOLDOWN_MILLIS = 12_000L
+        // First-frame watchdog: the deadline, and how many hard resets one session may spend on it.
+        const val FIRST_FRAME_TIMEOUT_MS = 8_000L
+        const val FIRST_FRAME_HARD_RESET_MAX = 3
         /** Issue #216: a keyframe wait longer than this escalates to a full recovery. */
         const val KEYFRAME_WAIT_ESCALATION_NS = 5_000_000_000L
         val START_CODE = byteArrayOf(0x00, 0x00, 0x00, 0x01)

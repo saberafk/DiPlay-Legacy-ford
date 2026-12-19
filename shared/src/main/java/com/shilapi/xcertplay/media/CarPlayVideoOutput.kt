@@ -50,6 +50,18 @@ internal class CarPlayVideoOutput(
         Thread(task, "carplay-video-recovery").apply { isDaemon = true }
     }
 
+    /**
+     * [prewarm] Start creating the main-screen decoder before its config arrives, so the ~4 s hardware
+     * create overlaps the session handshake. No-op once the decoder exists or the output is closed.
+     */
+    fun prewarmLikely(codec: VideoCodec) {
+        synchronized(videoOwnershipLock) {
+            if (videoClosed) return
+            if (videoDecoders.containsKey(MAIN_SCREEN_TYPE)) return
+            videoDecoder(MAIN_SCREEN_TYPE).prewarm(codec)
+        }
+    }
+
     fun setVideoRecoveryHandler(type: Int, handler: () -> Unit) {
         videoRecoveryHandlers[type] = handler
     }

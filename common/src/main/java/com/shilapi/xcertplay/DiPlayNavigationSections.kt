@@ -278,10 +278,11 @@ private fun DiPlayActivity.fordClusterPortsLabel(): String {
  * typed here is bound on top of it and takes effect at once.
  */
 private fun DiPlayActivity.promptFordClusterPorts(row: DiPlayActivity.SettingButton) {
+    val activity = this
     val input = EditText(this).apply {
         setSingleLine()
         hint = "9293,9394"
-        setText(com.shilapi.xcertplay.hud.FordClusterSettings.extraPorts(this@DiPlayNavigationSections).joinToString(","))
+        setText(com.shilapi.xcertplay.hud.FordClusterSettings.extraPorts(activity).joinToString(","))
     }
     themedAlertDialogBuilder()
         .setTitle(R.string.settings_ford_cluster_ports)

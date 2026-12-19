@@ -206,6 +206,12 @@ class AndroidMediaSink(
     /** Requests a keyframe for stream [type], e.g. after its surface came back. */
     fun refreshPicture(type: Int) = video.refreshPicture(type)
 
+    /**
+     * [prewarm] Create the main-screen decoder before its config arrives, so the ~4 s hardware create
+     * overlaps the session handshake. One entry point: wired, wireless and reconnects all start here.
+     */
+    fun prewarmLikelyCodec(codec: VideoCodec) = video.prewarmLikely(codec)
+
     /** Issue #315: legacy reverse strategy — release stream [type]'s decoder and stop its input pump. */
     fun suspendVideoForReverse(type: Int) = video.suspendVideoForReverse(type)
 
